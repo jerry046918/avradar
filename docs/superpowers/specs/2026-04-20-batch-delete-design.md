@@ -19,9 +19,9 @@ Allow users to select and batch-delete scraped AV content from the WebUI, removi
 | Delete scope | Source files + entire output directory | User confirmed full cleanup |
 | Selection | Checkbox per record, only `status=success` selectable | Only successful records have valid output |
 | Confirmation | Simple `confirm()` dialog | Per user preference |
-| API pattern | Single batch request with multiple keys | Atomic operation, one round-trip |
+| API pattern | Single batch `POST` request with multiple keys | Existing `API.request()` silently drops body for non-POST/PUT; POST is consistent with codebase |
 | Output path tracking | Add `output_dir` field to `ScanResult` | Reliable; dynamic reconstruction is fragile |
-| Write timing | Write `output_dir` on scrape success in `RunNormalModeWithCallback` | Only meaningful after successful completion |
+| Write timing | Write `output_dir` only when `move_files=True` | When `move_files=False`, `save_dir` points to source directory |
 
 ## Data Model Change
 
@@ -45,20 +45,43 @@ class ScanResult:
 - Default value `""` ensures backward compatibility with existing JSON files.
 - Persisted to `scan_history.json` alongside existing fields.
 
+### `ScanHistory` — new method + thread safety
+
+File: `javsp/scheduler.py`
+
+Add a `threading.Lock` to `ScanHistory.__init__` and wrap `_save()` and record mutations (`add_pending`, `mark_success`, `mark_failed`, `update_output_dir`, `remove_record`) with the lock. This prevents data loss when batch delete and scraping run concurrently.
+
+Add `update_output_dir(key, output_dir)` method:
+```python
+def update_output_dir(self, key: str, output_dir: str):
+    with self._lock:
+        if key in self.records:
+            self.records[key].output_dir = output_dir
+            self._save()
+```
+
 ### Write trigger
 
-In `RunNormalModeWithCallback` (`javsp/__main__.py`), after successful scraping and file renaming:
+In `RunNormalModeWithCallback` (`javsp/__main__.py`), after successful scraping — but **only when `Cfg().summarizer.move_files` is `True`**:
 
 ```python
-# After movie.rename_files() succeeds and movie.save_dir is set
-scheduler.history.update_output_dir(movie.dvdid or movie.cid, movie.save_dir)
+if Cfg().summarizer.move_files and movie.save_dir:
+    scheduler.history.update_output_dir(movie.dvdid or movie.cid, movie.save_dir)
 ```
+
+When `move_files=False`, `movie.save_dir` is the source directory; writing it as `output_dir` would cause the delete endpoint to delete the user's source directory.
+
+### Known limitation: old records
+
+Records created before this feature will have `output_dir=""`. For these records, the delete endpoint will only delete source files, not the output directory. The UI will show this clearly: records without `output_dir` display a note in the checkbox tooltip.
 
 ## API
 
-### `DELETE /api/scheduler/batch-delete-files`
+### `POST /api/scheduler/batch-delete-files`
 
 File: `javsp/api/scheduler.py`
+
+We use `POST` instead of `DELETE` because the existing `API.request()` JS client silently drops the request body for non-POST/PUT methods. All other body-carrying endpoints in this codebase use POST.
 
 **Request:**
 ```json
@@ -89,17 +112,34 @@ File: `javsp/api/scheduler.py`
 
 **Logic per key:**
 1. Look up record by key (dvdid or cid). Fail if not found or `status != "success"`.
-2. If `output_dir` is non-empty and directory exists: `shutil.rmtree(output_dir)`.
+2. If `output_dir` is non-empty:
+   - Validate: must be an absolute path, must not be a root path (e.g., `/`, `C:\`), and must contain at least 2 path components. If validation fails, skip directory deletion and report a warning.
+   - If directory exists: `shutil.rmtree(output_dir)`.
 3. For each path in `files`: delete file if it exists (skip missing files).
 4. Remove the record from `ScanHistory.records`.
-5. Persist updated history to JSON.
+5. Persist updated history to JSON (single `_save()` after all keys processed).
 6. Return per-key result.
+
+**Path validation for `shutil.rmtree`:**
+```python
+def _is_safe_to_delete_dir(path: str) -> bool:
+    if not path or not os.path.isabs(path):
+        return False
+    # Reject root-like paths (/, C:\, etc.)
+    parts = pathlib.PurePath(path).parts
+    if len(parts) <= 1:
+        return False
+    return True
+```
 
 **Error handling:**
 - Missing record → per-key error, continue processing others.
 - File/directory not found → skip silently (already deleted).
 - Permission error → per-key error with message.
+- Path validation failure → skip directory deletion, include warning in result.
 - Partial failure → `success: true` at top level, individual results show failures.
+
+**Batch size limit:** Maximum 100 keys per request. Return error if exceeded.
 
 ## Frontend Changes
 
@@ -109,6 +149,7 @@ File: `javsp/webui/js/app.js` — `displayHistoryRecords()`
 
 Each `.history-item` gets a checkbox on the left:
 - `status === "success"` → enabled checkbox.
+  - If record has no `output_dir`, add `title="该记录无输出目录信息，仅删除源文件"` tooltip.
 - Other statuses → disabled checkbox, greyed out.
 - Checkbox value is the record key (dvdid or cid).
 
@@ -117,17 +158,19 @@ Each `.history-item` gets a checkbox on the left:
 File: `javsp/webui/index.html`
 
 Above the records list, add:
-- "全选" checkbox (selects/deselects all enabled checkboxes).
-- Red "批量删除文件" button (visible when items are selected).
+- "全选" checkbox (selects/deselects all enabled checkboxes **on the current page only**).
+- Red "批量删除文件" button (always visible, disabled when no items selected).
 
 ### Delete flow
 
-1. User selects one or more records via checkboxes.
+1. User selects one or more records via checkboxes on the current page.
 2. Clicks "批量删除文件".
 3. `confirm("确定删除选中的 N 条记录及其所有文件？")` — user confirms or cancels.
-4. POST to `DELETE /api/scheduler/batch-delete-files` with selected keys.
-5. Show toast per result: success count, failure details.
-6. Refresh records list and statistics.
+4. Disable the delete button to prevent double-submission.
+5. POST to `/api/scheduler/batch-delete-files` with selected keys.
+6. Re-enable the button after response.
+7. Show toast: success count, failure details if any.
+8. Refresh records list and statistics.
 
 ### API client addition
 
@@ -135,7 +178,7 @@ File: `javsp/webui/js/api.js`
 
 ```javascript
 async batchDeleteFiles(keys) {
-    return API.request('DELETE', '/scheduler/batch-delete-files', { keys });
+    return API.request('POST', '/scheduler/batch-delete-files', { keys });
 }
 ```
 
@@ -143,11 +186,11 @@ async batchDeleteFiles(keys) {
 
 | File | Change |
 |------|--------|
-| `javsp/scheduler.py` | Add `output_dir` field to `ScanResult`; add `update_output_dir()` method |
-| `javsp/__main__.py` | Write `output_dir` after successful scrape in `RunNormalModeWithCallback` |
-| `javsp/api/scheduler.py` | Add `DELETE /batch-delete-files` endpoint |
+| `javsp/scheduler.py` | Add `output_dir` field to `ScanResult`; add `_lock` + `update_output_dir()` + `remove_record()` methods; wrap mutations with lock |
+| `javsp/__main__.py` | Write `output_dir` after successful scrape in `RunNormalModeWithCallback` (only when `move_files=True`) |
+| `javsp/api/scheduler.py` | Add `POST /batch-delete-files` endpoint with path validation and batch size limit |
 | `javsp/webui/js/api.js` | Add `batchDeleteFiles()` API client method |
-| `javsp/webui/js/app.js` | Add checkboxes, select-all, batch delete UI logic |
+| `javsp/webui/js/app.js` | Add checkboxes, select-all (current page only), batch delete UI logic |
 | `javsp/webui/index.html` | Add toolbar HTML (select-all checkbox + delete button) |
 | `javsp/webui/css/style.css` | Style checkboxes and batch delete toolbar |
 
