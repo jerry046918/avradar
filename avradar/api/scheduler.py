@@ -385,17 +385,65 @@ async def batch_delete_files(request: BatchDeleteFilesRequest):
     return {"success": True, "results": results}
 
 
+def _find_output_dir_by_hardlink(source_files: List[str], output_root: str) -> str:
+    """通过硬链追踪查找输出目录：在 output_root 下搜索与源文件共享 inode 的文件"""
+    # 找到第一个仍然存在的源文件
+    source = ""
+    for f in source_files:
+        if os.path.isfile(f):
+            source = f
+            break
+    if not source:
+        return ""
+
+    for dirpath, dirnames, filenames in os.walk(output_root):
+        for fname in filenames:
+            fpath = os.path.join(dirpath, fname)
+            try:
+                if os.path.samefile(source, fpath):
+                    return dirpath
+            except OSError:
+                continue
+    return ""
+
+
+def _find_output_dir_by_template(num: str, pattern: str) -> str:
+    """通过模板路径重建查找输出目录"""
+    candidate = pattern.replace("{num}", num)
+    if "{" not in candidate:
+        return candidate if os.path.isdir(candidate) else ""
+
+    import re
+    static_prefix = re.split(r"\{[^}]+\}", pattern)[0]
+    output_root = os.path.normpath(static_prefix)
+    if not os.path.isdir(output_root):
+        return ""
+
+    for dirpath, dirnames, filenames in os.walk(output_root):
+        dirname = os.path.basename(dirpath)
+        if dirname.startswith(num) or f"{num}.nfo" in filenames:
+            return dirpath
+    return ""
+
+
 @router.post("/backfill-output-dir")
 async def backfill_output_dir():
-    """补全历史记录中的 output_dir 字段"""
+    """补全历史记录中的 output_dir 字段（优先通过硬链追踪，fallback 模板重建）"""
     scheduler = get_scheduler()
     cfg = Cfg()
     pattern = str(cfg.summarizer.path.output_folder_pattern)
 
     updated = 0
     skipped = 0
+    by_hardlink = 0
+    by_template = 0
 
-    # 只处理成功但无 output_dir 的记录
+    # 提取 output 根目录用于硬链扫描
+    import re
+    static_prefix = re.split(r"\{[^}]+\}", pattern)[0]
+    output_root = os.path.normpath(static_prefix)
+    has_output_root = os.path.isdir(output_root)
+
     for key, record in list(scheduler.history.records.items()):
         if record.status != "success" or record.output_dir:
             continue
@@ -405,45 +453,32 @@ async def backfill_output_dir():
             skipped += 1
             continue
 
-        # 用 {num} 替换生成候选路径，检查是否实际存在
-        candidate = pattern.replace("{num}", num)
-        # 处理其他常见变量：替换为通配符并扫描
-        # 简单情况：路径中只包含 {num} 变量
-        if "{" not in candidate:
-            if os.path.isdir(candidate):
-                scheduler.history.update_output_dir(key, candidate)
-                updated += 1
-            else:
-                skipped += 1
-            continue
+        found_dir = ""
 
-        # 复杂情况：路径含其他变量（如 {actress}），扫描 output 根目录
-        # 提取 output 根目录（第一个 {variable} 之前的部分）
-        import re
-        static_prefix = re.split(r"\{[^}]+\}", pattern)[0]
-        output_root = os.path.normpath(static_prefix)
-        if not os.path.isdir(output_root):
-            skipped += 1
-            continue
+        # 优先：硬链追踪（源文件仍在，硬链到 output 目录）
+        if has_output_root and record.files:
+            found_dir = _find_output_dir_by_hardlink(record.files, output_root)
+            if found_dir:
+                by_hardlink += 1
 
-        # 在 output_root 下递归搜索包含该 num 的目录
-        found = False
-        for dirpath, dirnames, filenames in os.walk(output_root):
-            dirname = os.path.basename(dirpath)
-            # 目录名以 num 开头，或包含 num.nfo
-            if dirname.startswith(num) or f"{num}.nfo" in filenames:
-                scheduler.history.update_output_dir(key, dirpath)
-                updated += 1
-                found = True
-                break
+        # Fallback：模板路径重建
+        if not found_dir:
+            found_dir = _find_output_dir_by_template(num, pattern)
+            if found_dir:
+                by_template += 1
 
-        if not found:
+        if found_dir:
+            scheduler.history.update_output_dir(key, found_dir)
+            updated += 1
+        else:
             skipped += 1
 
     return {
         "success": True,
-        "message": f"已补全 {updated} 条记录的输出路径，{skipped} 条未找到匹配目录",
+        "message": f"已补全 {updated} 条记录（硬链追踪 {by_hardlink}，模板重建 {by_template}），{skipped} 条未找到",
         "updated": updated,
+        "by_hardlink": by_hardlink,
+        "by_template": by_template,
         "skipped": skipped
     }
 
