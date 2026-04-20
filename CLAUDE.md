@@ -10,29 +10,29 @@ JavSP is a multi-source AV metadata scraper. It extracts video IDs from filename
 
 ```bash
 # Install dependencies
-poetry install
+uv sync
 
 # Run the CLI application
-poetry run javsp
+uv run javsp
 
 # Run the WebUI server
-poetry run server
+uv run server
 # or
-poetry run python -m javsp.server
+uv run python -m javsp.server
 
 # Run all unit tests
-poetry run pytest unittest/
+uv run pytest unittest/
 
 # Run specific test files
-poetry run pytest unittest/test_avid.py
-poetry run pytest unittest/test_file.py
-poetry run pytest unittest/test_func.py
+uv run pytest unittest/test_avid.py
+uv run pytest unittest/test_file.py
+uv run pytest unittest/test_func.py
 
 # Run crawler tests (uses JSON fixtures in unittest/data/)
-poetry run pytest unittest/test_crawlers.py
+uv run pytest unittest/test_crawlers.py
 
 # Run crawler test for specific scraper only
-poetry run pytest unittest/test_crawlers.py --only javbus
+uv run pytest unittest/test_crawlers.py --only javbus
 ```
 
 ## Docker Deployment
