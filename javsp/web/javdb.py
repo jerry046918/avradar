@@ -3,7 +3,7 @@ import os
 import re
 import logging
 
-from javsp.web.base import Request, resp2html
+from javsp.web.base import Request, resp2html, apply_custom_cookies
 from javsp.web.exceptions import *
 from javsp.func import *
 from javsp.avid import guess_av_type
@@ -22,17 +22,45 @@ permanent_url = 'https://javdb.com'
 if Cfg().network.proxy_server is not None:
     base_url = permanent_url
 else:
-    base_url = str(Cfg().network.proxy_free[CrawlerID.javdb])
+    base_url = str(Cfg().network.proxy_free.get(CrawlerID.javdb, permanent_url))
+
+# 优先使用配置文件中的自定义Cookie
+_custom_cookies_applied = False
+
+
+def _apply_config_cookies():
+    """应用配置文件中的自定义Cookie（如果存在）"""
+    global request, _custom_cookies_applied
+    if _custom_cookies_applied:
+        return True
+
+    cfg = Cfg()
+    if CrawlerID.javdb in cfg.crawler_cookies and cfg.crawler_cookies[CrawlerID.javdb].cookies:
+        request.cookies.update(cfg.crawler_cookies[CrawlerID.javdb].cookies)
+        _custom_cookies_applied = True
+        logger.info('JavDB: 使用配置文件中的自定义Cookie')
+        return True
+    return False
 
 
 def get_html_wrapper(url):
     """包装外发的request请求并负责转换为可xpath的html，同时处理Cookies无效等问题"""
     global request, cookies_pool
+
+    # 优先尝试应用配置文件中的自定义Cookie
+    _apply_config_cookies()
+
     r = request.get(url, delay_raise=True)
     if r.status_code == 200:
         # 发生重定向可能仅仅是域名重定向，因此还要检查url以判断是否被跳转到了登录页
         if r.history and '/login' in r.url:
-            # 仅在需要时去读取Cookies
+            # 检查是否已配置了自定义Cookie但无效
+            cfg = Cfg()
+            has_custom_cookies = CrawlerID.javdb in cfg.crawler_cookies and bool(cfg.crawler_cookies[CrawlerID.javdb].cookies)
+            if has_custom_cookies:
+                raise CredentialError('JavDB: 配置文件中的Cookie无效或已过期，请更新Cookie')
+
+            # 仅在需要时去读取浏览器Cookies
             if 'cookies_pool' not in globals():
                 try:
                     cookies_pool = get_browsers_cookies()
@@ -51,7 +79,7 @@ def get_html_wrapper(url):
                 logger.debug(f'未携带有效Cookies而发生重定向，尝试更换Cookies为: {cookies_source}')
                 return get_html_wrapper(url)
             else:
-                raise CredentialError('JavDB: 所有浏览器Cookies均已过期')
+                raise CredentialError('JavDB: 没有可用的Cookie，请在配置文件或浏览器中设置有效的登录Cookie')
         elif r.history and 'pay' in r.url.split('/')[-1]:
             raise SitePermissionError(f"JavDB: 此资源被限制为仅VIP可见: '{r.history[0].url}'")
         else:

@@ -15,7 +15,7 @@ permanent_url = 'https://www.javbus.com'
 if Cfg().network.proxy_server is not None:
     base_url = permanent_url
 else:
-    base_url = str(Cfg().network.proxy_free[CrawlerID.javbus])
+    base_url = str(Cfg().network.proxy_free.get(CrawlerID.javbus, permanent_url))
 
 
 def parse_data(movie: MovieInfo):
@@ -35,17 +35,47 @@ def parse_data(movie: MovieInfo):
     if page_title and page_title[0].startswith('404 Page Not Found!'):
         raise MovieNotFoundError(__name__, movie.dvdid)
 
-    container = html.xpath("//div[@class='container']")[0]
-    title = container.xpath("h3/text()")[0]
-    cover = container.xpath("//a[@class='bigImage']/img/@src")[0]
+    # 检查页面结构是否正确
+    container = html.xpath("//div[@class='container']")
+    if not container:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    container = container[0]
+
+    title = container.xpath("h3/text()")
+    if not title:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    title = title[0]
+
+    cover = container.xpath("//a[@class='bigImage']/img/@src")
+    if not cover:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    cover = cover[0]
+
     preview_pics = container.xpath("//div[@id='sample-waterfall']/a/@href")
-    info = container.xpath("//div[@class='col-md-3 info']")[0]
-    dvdid = info.xpath("p/span[text()='識別碼:']")[0].getnext().text
-    publish_date = info.xpath("p/span[text()='發行日期:']")[0].tail.strip()
-    duration = info.xpath("p/span[text()='長度:']")[0].tail.replace('分鐘', '').strip()
+
+    info = container.xpath("//div[@class='col-md-3 info']")
+    if not info:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    info = info[0]
+
+    # 解析番号
+    dvdid_elem = info.xpath("p/span[text()='識別碼:']")
+    if not dvdid_elem:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    dvdid = dvdid_elem[0].getnext().text
+
+    # 解析发布日期
+    publish_date_elem = info.xpath("p/span[text()='發行日期:']")
+    publish_date = publish_date_elem[0].tail.strip() if publish_date_elem else ''
+
+    # 解析时长
+    duration_elem = info.xpath("p/span[text()='長度:']")
+    duration = duration_elem[0].tail.replace('分鐘', '').strip() if duration_elem else ''
     director_tag = info.xpath("p/span[text()='導演:']")
     if director_tag:    # xpath没有匹配时将得到空列表
-        movie.director = director_tag[0].getnext().text.strip()
+        director_text = director_tag[0].getnext().text
+        if director_text:
+            movie.director = director_text.strip()
     producer_tag = info.xpath("p/span[text()='製作商:']")
     if producer_tag:
         text = producer_tag[0].getnext().text
@@ -53,23 +83,28 @@ def parse_data(movie: MovieInfo):
             movie.producer = text.strip()
     publisher_tag = info.xpath("p/span[text()='發行商:']")
     if publisher_tag:
-        movie.publisher = publisher_tag[0].getnext().text.strip()
+        publisher_text = publisher_tag[0].getnext().text
+        if publisher_text:
+            movie.publisher = publisher_text.strip()
     serial_tag = info.xpath("p/span[text()='系列:']")
     if serial_tag:
-        movie.serial = serial_tag[0].getnext().text
+        serial_text = serial_tag[0].getnext().text
+        if serial_text:
+            movie.serial = serial_text
     # genre, genre_id
     genre_tags = info.xpath("//span[@class='genre']/label/a")
     genre, genre_id = [], []
     for tag in genre_tags:
         tag_url = tag.get('href')
-        pre_id = tag_url.split('/')[-1]
-        genre.append(tag.text)
-        if 'uncensored' in tag_url:
-            movie.uncensored = True
-            genre_id.append('uncensored-' + pre_id)
-        else:
-            movie.uncensored = False
-            genre_id.append(pre_id)
+        if tag_url:
+            pre_id = tag_url.split('/')[-1]
+            genre.append(tag.text)
+            if 'uncensored' in tag_url:
+                movie.uncensored = True
+                genre_id.append('uncensored-' + pre_id)
+            else:
+                movie.uncensored = False
+                genre_id.append(pre_id)
     # JavBus的磁力链接是依赖js脚本加载的，无法通过静态网页来解析
     # actress, actress_pics
     actress, actress_pics = [], {}
@@ -77,18 +112,19 @@ def parse_data(movie: MovieInfo):
     for tag in actress_tags:
         name = tag.get('title')
         pic_url = tag.get('src')
-        actress.append(name)
-        if not pic_url.endswith('nowprinting.gif'):     # 略过默认的头像
-            actress_pics[name] = pic_url
+        if name:
+            actress.append(name)
+            if pic_url and not pic_url.endswith('nowprinting.gif'):     # 略过默认的头像
+                actress_pics[name] = pic_url
     # 整理数据并更新movie的相应属性
     movie.url = f'{permanent_url}/{movie.dvdid}'
     movie.dvdid = dvdid
     movie.title = title.replace(dvdid, '').strip()
     movie.cover = cover
     movie.preview_pics = preview_pics
-    if publish_date != '0000-00-00':    # 丢弃无效的发布日期
+    if publish_date and publish_date != '0000-00-00':    # 丢弃无效的发布日期
         movie.publish_date = publish_date
-    movie.duration = duration if int(duration) else None
+    movie.duration = duration if duration and int(duration) else None
     movie.genre = genre
     movie.genre_id = genre_id
     movie.actress = actress

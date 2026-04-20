@@ -1,6 +1,5 @@
 [project]
 name = "javsp"
-version = "0.0.0"
 description = "汇总多站点数据的AV元数据刮削器"
 authors = [{name = "Yuukiy", email = "76897913+Yuukiy@users.noreply.github.com"}]
 license = "GPL-3.0-only"
@@ -11,10 +10,10 @@ dynamic = ["version"]
 dependencies = [
     "cloudscraper==1.2.71",
     "colorama==0.4.4",
-    "pillow==10.2.0",
+    "pillow>=10.2.0",
     "pretty-errors==1.2.19",
     "requests==2.31.0",
-    "tqdm==4.59.0",
+    "tqdm>=4.59.0",
     "pywin32>=306; sys_platform == 'win32'",
     "pywin32-ctypes>=0.2.2; sys_platform == 'win32'",
     "cryptography>=42.0.5",
@@ -50,6 +49,9 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 source = "vcs"
 fallback-version = "0.0.0"
+
+[tool.hatch.build.targets.wheel]
+packages = ["javsp"]
 
 [tool.uv]
 index-url = "https://pypi.tuna.tsinghua.edu.cn/simple/"

@@ -10,7 +10,7 @@ from sys import platform
 from typing import List
 
 
-__all__ = ['scan_movies', 'get_fmt_size', 'get_remaining_path_len', 'replace_illegal_chars', 'get_failed_when_scan', 'find_subtitle_in_dir']
+__all__ = ['scan_movies', 'get_fmt_size', 'get_remaining_path_len', 'replace_illegal_chars', 'get_failed_when_scan', 'find_subtitle_in_dir', 'truncate_name']
 
 
 from javsp.avid import *
@@ -44,7 +44,9 @@ def scan_movies(root: str) -> List[Movie]:
 
         for file in filenames:
             ext = os.path.splitext(file)[1].lower()
-            if ext in Cfg().scanner.filename_extensions:
+            # 比较扩展名时，确保两边格式一致（都带点或不带点）
+            extensions = [e if e.startswith('.') else '.' + e for e in Cfg().scanner.filename_extensions]
+            if ext in extensions:
                 fullpath = os.path.join(dirpath, file)
                 # 忽略小于指定大小的文件
                 filesize = os.path.getsize(fullpath)
@@ -206,6 +208,38 @@ def get_remaining_path_len(path):
     length = len(fullpath.encode('utf-8')) if Cfg().summarizer.path.length_by_byte else len(fullpath)
     remaining = Cfg().summarizer.path.length_maximum - length
     return remaining
+
+
+def truncate_name(name: str) -> str:
+    """截断文件名/目录名以避免超过文件系统限制
+
+    Args:
+        name: 原始文件名或目录名
+
+    Returns:
+        str: 截断后的名称，确保不超过配置的最大长度
+    """
+    max_length = Cfg().summarizer.path.name_max_length
+    if max_length <= 0:
+        return name
+
+    # 按字节计算长度
+    name_bytes = name.encode('utf-8')
+    if len(name_bytes) <= max_length:
+        return name
+
+    # 需要截断，确保在UTF-8字符边界处截断
+    truncated_bytes = name_bytes[:max_length]
+    # 尝试解码，如果失败则逐步减少字节直到有效
+    while truncated_bytes:
+        try:
+            truncated_name = truncated_bytes.decode('utf-8')
+            logger.info(f"文件名过长，自动截断: '{name}' -> '{truncated_name}'")
+            return truncated_name
+        except UnicodeDecodeError:
+            truncated_bytes = truncated_bytes[:-1]
+
+    return name
 
 
 def get_fmt_size(file_or_size) -> str:

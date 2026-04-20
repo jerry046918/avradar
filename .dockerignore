@@ -4,3 +4,44 @@
 .vscode/
 .devcontainer/
 **/*.log
+
+# Python
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+.eggs/
+*.egg-info/
+*.egg
+poetry.lock
+
+# 测试
+unittest/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 文档
+*.md
+!README.md
+
+# 其他
+.DS_Store
+Thumbs.db
+*.tmp
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# 本地数据目录（不要复制到镜像）
+input/
+output/
+data/config.yml
+config/
+media/

@@ -14,11 +14,11 @@ from lxml.html.clean import Cleaner
 from requests.models import Response
 
 
-from javsp.config import Cfg
+from javsp.config import Cfg, CrawlerID
 from javsp.web.exceptions import *
 
 
-__all__ = ['Request', 'get_html', 'post_html', 'request_get', 'resp2html', 'is_connectable', 'download', 'get_resp_text', 'read_proxy']
+__all__ = ['Request', 'get_html', 'post_html', 'request_get', 'resp2html', 'is_connectable', 'download', 'get_resp_text', 'read_proxy', 'apply_custom_cookies']
 
 
 headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36'}
@@ -33,6 +33,7 @@ def read_proxy():
     else:
         proxy = str(Cfg().network.proxy_server)
         return {'http': proxy, 'https': proxy}
+
 
 # 与网络请求相关的功能汇总到一个模块中以方便处理，但是不同站点的抓取器又有自己的需求（针对不同网站
 # 需要使用不同的UA、语言等）。每次都传递参数很麻烦，而且会面临函数参数越加越多的问题。因此添加这个
@@ -105,6 +106,13 @@ class Request():
         r = self.get(url)
         html = resp2html(r)
         return html
+
+
+def apply_custom_cookies(request: 'Request', crawler_id: CrawlerID):
+    """应用配置中的自定义Cookie到请求对象"""
+    cfg = Cfg()
+    if crawler_id in cfg.crawler_cookies:
+        request.cookies.update(cfg.crawler_cookies[crawler_id].cookies)
 
 
 class DownloadProgressBar(tqdm):
@@ -260,8 +268,15 @@ def open_in_chrome(url, new=0, autoraise=True):
     chrome = R'C:\Program Files\Google\Chrome\Application\chrome.exe'
     subprocess.run(f'"{chrome}" --profile-directory="Profile 2" {url}', shell=True)
 
+
+# 仅在 Windows 上替换 webbrowser.open
+import sys
 import webbrowser
-webbrowser.open = open_in_chrome
+if sys.platform == 'win32':
+    # 检查Chrome是否存在
+    chrome_path = R'C:\Program Files\Google\Chrome\Application\chrome.exe'
+    if os.path.exists(chrome_path):
+        webbrowser.open = open_in_chrome
 
 
 if __name__ == "__main__":

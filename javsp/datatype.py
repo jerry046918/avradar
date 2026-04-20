@@ -105,7 +105,14 @@ class MovieInfo:
         d['rawtitle'] = info.ori_title or d['title']
         d['actress'] = ','.join(info.actress) if info.actress else Cfg().summarizer.default.actress
         d['score'] = info.score or '0'
-        d['censor'] = Cfg().summarizer.censor_options_representation[1 if info.uncensored else 0]
+        # 处理 censor 字段，如果配置列表为空或不足则使用默认值
+        censor_opts = Cfg().summarizer.censor_options_representation
+        if len(censor_opts) >= 2:
+            d['censor'] = censor_opts[1 if info.uncensored else 0]
+        elif len(censor_opts) == 1:
+            d['censor'] = censor_opts[0]
+        else:
+            d['censor'] = '无码' if info.uncensored else '有码'
         d['serial'] = info.serial or Cfg().summarizer.default.series
         d['director'] = info.director or Cfg().summarizer.default.director
         d['producer'] = info.producer or Cfg().summarizer.default.producer

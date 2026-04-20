@@ -1,0 +1,210 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+JavSP is a multi-source AV metadata scraper. It extracts video IDs from filenames, scrapes metadata from multiple websites, aggregates the data, and creates NFO files for media centers like Emby, Jellyfin, and Kodi.
+
+## Build & Test Commands
+
+```bash
+# Install dependencies
+poetry install
+
+# Run the CLI application
+poetry run javsp
+
+# Run the WebUI server
+poetry run server
+# or
+poetry run python -m javsp.server
+
+# Run all unit tests
+poetry run pytest unittest/
+
+# Run specific test files
+poetry run pytest unittest/test_avid.py
+poetry run pytest unittest/test_file.py
+poetry run pytest unittest/test_func.py
+
+# Run crawler tests (uses JSON fixtures in unittest/data/)
+poetry run pytest unittest/test_crawlers.py
+
+# Run crawler test for specific scraper only
+poetry run pytest unittest/test_crawlers.py --only javbus
+```
+
+## Docker Deployment
+
+```bash
+# Build and start container
+docker compose up -d
+
+# Rebuild after code changes
+docker compose build --no-cache && docker compose up -d
+
+# View logs
+docker logs javsp-webui -f
+
+# Stop container
+docker compose down
+```
+
+Access WebUI at `http://localhost:8080`
+
+## Architecture
+
+### Entry Points
+- `javsp/__main__.py`: CLI entry point with `entry()` function
+- `javsp/server.py`: WebUI FastAPI server entry point
+
+### Core Processing Pipeline (`__main__.py`)
+- `parallel_crawler()`: Multi-threaded scraping from multiple sites
+- `info_summary()`: Aggregates data from all sources into final MovieInfo
+- `RunNormalMode()`: Main processing pipeline for all movies
+- `RunNormalModeWithCallback()`: Pipeline variant for WebUI with progress callbacks
+
+### Core Data Types (`javsp/datatype.py`)
+- `Movie`: Represents a video file with its ID (dvdid/cid), associated files, and scraped info
+- `MovieInfo`: Contains all metadata fields (title, actress, cover, genre, etc.)
+  - `get_info_dic()`: Returns dict for template filling (handles empty config lists safely)
+- `GenreMap`: CSV-based mapping for normalizing genre tags across sites
+
+### Configuration (`javsp/config.py`)
+- Uses `confz` + Pydantic for configuration from `config.yml`
+- `Cfg` class is the singleton config accessor
+- Supports environment variables with `JAVSP_` prefix and CLI args with `-o` prefix
+- `Cfg.reload()`: Clears singleton cache and reloads config from file
+- Key config classes: `Scanner`, `Network`, `Crawler`, `Summarizer`, `Translator`, `WebUIConfig`, `SchedulerConfig`
+
+### Web Crawlers (`javsp/web/`)
+Each crawler module follows a consistent pattern:
+1. Exports `parse_data(movie: MovieInfo)` function that populates the MovieInfo object
+2. Uses `Request` class from `base.py` for HTTP requests (handles proxy, cloudscraper)
+3. Raises exceptions from `exceptions.py` (MovieNotFoundError, SiteBlocked, etc.)
+4. **Important**: Always check xpath results for empty lists before accessing `[0]`
+
+**Error Handling in Crawlers**:
+- Catch `IndexError` when accessing xpath results
+- Raise `MovieNotFoundError` if page structure is unexpected or movie not found
+- Use `.get()` method with defaults for optional dictionary access
+
+Cookie requirements by crawler:
+- **No cookie needed**: airav, avsox, avwiki, dl_getchu, fc2, fc2fan, fc2ppvdb, gyutto, jav321, javbus, javlib, javmenu, njav
+- **Built-in age verification**: fanza, mgstage, prestige (handled automatically)
+- **Auto-acquired**: arzon, arzon_iv
+- **Login required**: javdb (reads from browser cookies via `javsp/chromium.py`)
+
+### ID Extraction (`javsp/avid.py`)
+- `get_id()`: Extracts DVD ID from filename using regex patterns
+- Handles special formats: FC2, HEYDOUGA, GETCHU, GYUTTO, cid formats
+
+### WebUI Architecture (`javsp/server.py` + `javsp/api/`)
+
+FastAPI-based web interface with:
+
+**API Routes** (`javsp/api/`):
+- `config.py`: Configuration management (`/api/config`)
+- `crawlers.py`: Crawler testing and cookie management (`/api/crawlers`)
+- `tasks.py`: Scan and scraping tasks (`/api/tasks`)
+- `files.py`: Directory browsing and file operations (`/api/files`)
+- `scheduler.py`: Scheduled scanning configuration (`/api/scheduler`)
+
+**Supporting Modules**:
+- `progress_tracker.py`: WebSocket-based progress broadcasting with `MovieProgress`, `CrawlerProgress`, `TaskProgress`
+- `task_manager.py`: Async task execution management via `TaskManager` singleton
+- `scheduler.py`: Scheduled scanning with retry for failed items
+  - `ScanHistory`: Tracks scraping results (pending, success, failed)
+  - `ExecutionLogManager`: Stores task execution logs in JSON
+  - `ScanScheduler`: Background thread for scheduled scanning
+
+**Frontend** (`javsp/webui/`):
+- Vanilla JS single-page application
+- WebSocket connection (`/ws/progress`) for real-time progress updates
+
+### Key Processing Flow
+1. `scan_movies()`: Scans directory for video files
+2. `get_id()`: Extracts video ID from filename
+3. `parallel_crawler()`: Scrapes all configured sites in parallel
+4. `info_summary()`: Merges data based on configured priority
+5. `generate_names()`: Generates output paths from template patterns
+6. `write_nfo()`: Creates NFO file with final metadata
+
+### Web Exceptions (`javsp/web/exceptions.py`)
+- `CrawlerError`: Base class for all crawler errors
+- `MovieNotFoundError`: Movie not found on site
+- `MovieDuplicateError`: Multiple matches found
+- `SiteBlocked`: IP blocked by site
+- `SitePermissionError`: Insufficient permissions
+- `CredentialError`: Missing cookies/credentials
+- `WebsiteError`: Unexpected HTTP status
+
+## Configuration
+
+Edit `config.yml` to customize:
+- `crawler.selection`: Which crawlers to use for different video types (normal, fc2, cid, getchu, gyutto)
+- `summarizer.path.output_folder_pattern`: Output directory naming pattern
+- `summarizer.path.basename_pattern`: File naming pattern
+- `summarizer.path.hard_link`: Use hard links instead of moving files
+- `translator.engine`: Translation service (google, bing, baidu, claude, openai)
+- `scheduler`: Scheduled scanning settings (enabled, interval_minutes, retry_failed)
+- `webui`: WebUI settings (host, port, auto_open_browser, media_dir)
+
+Variables for naming patterns: `{num}`, `{title}`, `{actress}`, `{date}`, `{year}`, `{label}`, `{genre}`, `{censor}`, etc.
+
+**Important Config Notes**:
+- `network.proxy_free`: Dict mapping CrawlerID to proxy-free URL. Use `.get()` method to avoid KeyError when empty
+- `summarizer.censor_options_representation`: List with at least 2 elements for censor/uncensor, or empty for defaults
+- ISO 8601 Duration format required: `PT30S` (not `30s`), `PT0S` (not `0s`)
+
+## Common Pitfalls & Solutions
+
+### IndexError in Crawlers
+**Problem**: `list index out of range` when accessing xpath results
+**Solution**: Always check if list is empty before accessing:
+```python
+# Bad
+title = html.xpath("//h1/text()")[0]
+
+# Good
+titles = html.xpath("//h1/text()")
+if not titles:
+    raise MovieNotFoundError(__name__, movie_id)
+title = titles[0]
+```
+
+### KeyError in proxy_free Access
+**Problem**: `Cfg().network.proxy_free[CrawlerID.javbus]` fails when config is empty
+**Solution**: Use `.get()` with fallback:
+```python
+base_url = str(Cfg().network.proxy_free.get(CrawlerID.javbus, permanent_url))
+```
+
+### Empty List in censor_options_representation
+**Problem**: `censor_options_representation[0]` fails when list is empty
+**Solution**: Check list length (handled in `datatype.py`):
+```python
+censor_opts = Cfg().summarizer.censor_options_representation
+if len(censor_opts) >= 2:
+    censor = censor_opts[1 if uncensored else 0]
+else:
+    censor = '无码' if uncensored else '有码'
+```
+
+## Adding a New Crawler
+
+1. Create `javsp/web/<name>.py`
+2. Import base utilities: `from javsp.web.base import *`
+3. Define `parse_data(movie: MovieInfo)` function
+4. Add crawler name to `CrawlerID` enum in `config.py`
+5. Add test fixture JSON to `unittest/data/<avid> (<name>).json`
+6. Update `CRAWLER_INFO` in `javsp/api/crawlers.py` with cookie type info
+
+## Debugging Tips
+
+1. **Enable debug logging**: Set logging level to DEBUG to see full stack traces
+2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `__main__.py`
+3. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
+4. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
+5. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)

@@ -1,0 +1,32 @@
+services:
+  javsp-webui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: javsp-webui:latest
+    container_name: javsp-webui
+    ports:
+      - "8080:8080"
+    volumes:
+      # 媒体目录 - 用户可在WebUI中选择任意子文件夹作为输入/输出目录
+      - ./media:/app/media
+      # 配置目录 - 使用 data 目录存放配置和持久化数据
+      - ./data:/app/config
+    environment:
+      - TZ=Asia/Shanghai
+      - JAVSP_CONFIG=/app/config/config.yml
+      # 数据目录（用于存放历史记录、日志等）
+      - JAVSP_DATA_DIR=/app/config
+      # 媒体根目录
+      - JAVSP_MEDIA_DIR=/app/media
+      # 可通过环境变量覆盖配置
+      # - JAVSP_WEBUI__HOST=0.0.0.0
+      # - JAVSP_WEBUI__PORT=8080
+      # 代理设置（如果需要）
+      # - JAVSP_NETWORK__PROXY_SERVER=http://host.docker.internal:7890
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

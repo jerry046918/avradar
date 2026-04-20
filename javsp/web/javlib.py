@@ -22,7 +22,7 @@ def init_network_cfg():
     """设置合适的代理模式和base_url"""
     request.timeout = 5
     proxy_free_url = get_proxy_free_url('javlib')
-    urls = [str(Cfg().network.proxy_free[CrawlerID.javlib]), permanent_url]
+    urls = [str(Cfg().network.proxy_free.get(CrawlerID.javlib, permanent_url)), permanent_url]
     if proxy_free_url and proxy_free_url not in urls:
         urls.insert(1, proxy_free_url)
     # 使用代理容易触发IUAM保护，先尝试不使用代理访问

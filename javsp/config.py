@@ -1,6 +1,6 @@
 from argparse import ArgumentParser, RawTextHelpFormatter
 from enum import Enum
-from typing import Dict, List, Literal, TypeAlias, Union
+from typing import Dict, List, Literal, Optional, TypeAlias, Union
 from confz import BaseConfig, CLArgSource, EnvSource, FileSource
 from pydantic import ByteSize, Field, NonNegativeInt, PositiveInt
 from pydantic_extra_types.pendulum_dt import Duration
@@ -38,6 +38,23 @@ class CrawlerID(str, Enum):
     prestige = 'prestige'
     arzon = 'arzon'
     arzon_iv = 'arzon_iv'
+
+
+class CrawlerCookies(BaseConfig):
+    cookies: Dict[str, str] = {}
+
+
+class WebUIConfig(BaseConfig):
+    host: str = "0.0.0.0"
+    port: int = 8080
+    auto_open_browser: bool = False
+
+
+class SchedulerConfig(BaseConfig):
+    """定时扫描配置"""
+    enabled: bool = False
+    interval_minutes: int = 30
+    retry_failed: bool = True
 
 class Network(BaseConfig):
     proxy_server: Url | None
@@ -131,6 +148,7 @@ class PathSummarize(BaseConfig):
     length_by_byte: bool
     max_actress_count: PositiveInt = 10
     hard_link: bool
+    name_max_length: PositiveInt = 255  # 单个文件名/目录名的最大长度（字节），默认255适配大多数Linux文件系统
 
 class TitleSummarize(BaseConfig):
     remove_trailing_actor_name: bool
@@ -216,12 +234,20 @@ class Other(BaseConfig):
     auto_update: bool
 
 def get_config_source():
+    import os
     parser = ArgumentParser(prog='JavSP', description='汇总多站点数据的AV元数据刮削器', formatter_class=RawTextHelpFormatter)
     parser.add_argument('-c', '--config', help='使用指定的配置文件')
     args, _ = parser.parse_known_args()
     sources = []
+    # 优先级: 命令行参数 > JAVSP_CONFIG 环境变量 > Docker默认路径 > 默认路径
     if args.config is None:
-        args.config = resource_path('config.yml')
+        args.config = os.environ.get('JAVSP_CONFIG')
+        if args.config is None:
+            # Docker 环境下默认使用 /app/config/config.yml
+            if os.path.exists('/.dockerenv') or os.path.exists('/app/config'):
+                args.config = '/app/config/config.yml'
+            else:
+                args.config = resource_path('config.yml')
     sources.append(FileSource(file=args.config))
     sources.append(EnvSource(prefix='JAVSP_', allow_all=True))
     sources.append(CLArgSource(prefix='o'))
@@ -234,4 +260,14 @@ class Cfg(BaseConfig):
     summarizer: Summarizer
     translator: Translator
     other: Other
+    webui: WebUIConfig = WebUIConfig()
+    scheduler: SchedulerConfig = SchedulerConfig()
+    crawler_cookies: Dict[CrawlerID, CrawlerCookies] = {}
     CONFIG_SOURCES=get_config_source()
+
+    @classmethod
+    def reload(cls):
+        """重新加载配置（清除缓存并重新获取配置源）"""
+        cls.confz_instance = None
+        cls.CONFIG_SOURCES = get_config_source()
+        return cls()

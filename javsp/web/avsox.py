@@ -8,7 +8,8 @@ from javsp.datatype import MovieInfo
 
 
 logger = logging.getLogger(__name__)
-base_url = str(Cfg().network.proxy_free[CrawlerID.avsox])
+permanent_url = 'https://www.javbus.com'  # avsox uses javbus as fallback
+base_url = str(Cfg().network.proxy_free.get(CrawlerID.avsox, permanent_url))
 
 
 def parse_data(movie: MovieInfo):
