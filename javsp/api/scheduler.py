@@ -98,6 +98,35 @@ def _is_safe_to_delete_dir(path: str) -> bool:
     return True
 
 
+def _cleanup_empty_parents(deleted_path: str):
+    """递归删除空的父目录，直到输出根目录为止"""
+    try:
+        cfg = Cfg()
+        # 解析输出根目录：取 output_folder_pattern 中最后一个模板变量之前的部分
+        pattern = str(cfg.summarizer.path.output_folder_pattern)
+        # 格式化为实际路径（用空值替换模板变量）
+        import re
+        static_prefix = re.split(r'\{[^}]+\}', pattern)[0]
+        output_root = os.path.normpath(static_prefix)
+    except Exception:
+        return
+
+    if not output_root or not os.path.isdir(output_root):
+        return
+
+    parent = os.path.dirname(os.path.normpath(deleted_path))
+    while parent and parent != output_root and parent.startswith(output_root):
+        try:
+            if not os.path.isdir(parent):
+                break
+            if os.listdir(parent):
+                break
+            os.rmdir(parent)
+            parent = os.path.dirname(parent)
+        except OSError:
+            break
+
+
 @router.get("/status")
 async def get_scheduler_status():
     """获取调度器状态"""
@@ -316,6 +345,7 @@ async def batch_delete_files(request: BatchDeleteFilesRequest):
                 try:
                     shutil.rmtree(record.output_dir)
                     deleted_dir = record.output_dir
+                    _cleanup_empty_parents(record.output_dir)
                 except Exception as e:
                     errors.append(f"删除输出目录失败: {e}")
             elif not _is_safe_to_delete_dir(record.output_dir):
