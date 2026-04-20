@@ -268,7 +268,7 @@ class ScanHistory:
                 self.records[key].output_dir = output_dir
                 self._save()
 
-    def batch_remove_records(self, keys):
+    def batch_remove_records(self, keys: List[str]):
         """批量删除记录，单次保存"""
         with self._lock:
             for key in keys:
@@ -277,18 +277,20 @@ class ScanHistory:
 
     def get_failed(self) -> List[ScanResult]:
         """获取所有失败的记录"""
-        return [r for r in self.records.values() if r.status == 'failed']
+        with self._lock:
+            return [r for r in self.records.values() if r.status == 'failed']
 
     def get_pending(self) -> List[ScanResult]:
         """获取所有待处理的记录"""
-        return [r for r in self.records.values() if r.status == 'pending']
+        with self._lock:
+            return [r for r in self.records.values() if r.status == 'pending']
 
     def get_unprocessed(self, include_failed: bool = True) -> List[ScanResult]:
         """获取所有未成功处理的记录"""
-        results = self.get_pending()
-        if include_failed:
-            results.extend(self.get_failed())
-        return results
+        with self._lock:
+            results = [r for r in self.records.values()
+                       if r.status == 'pending' or (include_failed and r.status == 'failed')]
+            return results
 
     def clear_success(self):
         """清除成功的记录"""
@@ -298,18 +300,20 @@ class ScanHistory:
 
     def get_all(self, status_filter: str = None) -> List[ScanResult]:
         """获取所有记录，支持按状态过滤"""
-        if status_filter and status_filter != 'all':
-            return [r for r in self.records.values() if r.status == status_filter]
-        return list(self.records.values())
+        with self._lock:
+            if status_filter and status_filter != 'all':
+                return [r for r in self.records.values() if r.status == status_filter]
+            return list(self.records.values())
 
     def get_statistics(self) -> Dict[str, int]:
         """获取统计信息"""
-        return {
-            "total": len(self.records),
-            "success": len([r for r in self.records.values() if r.status == 'success']),
-            "failed": len([r for r in self.records.values() if r.status == 'failed']),
-            "pending": len([r for r in self.records.values() if r.status == 'pending'])
-        }
+        with self._lock:
+            return {
+                "total": len(self.records),
+                "success": len([r for r in self.records.values() if r.status == 'success']),
+                "failed": len([r for r in self.records.values() if r.status == 'failed']),
+                "pending": len([r for r in self.records.values() if r.status == 'pending'])
+            }
 
     def delete_record(self, key: str) -> bool:
         """删除指定记录"""
