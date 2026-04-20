@@ -17,32 +17,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# 安装 poetry（使用清华 PyPI 镜像）
-RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple poetry==1.8.2 && \
-    poetry config virtualenvs.create false
+# 复制 uv 二进制文件
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 # 复制依赖文件并安装
-COPY pyproject.toml poetry.lock* ./
-RUN poetry install --no-interaction --no-ansi --no-root || \
-    pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple \
-    cloudscraper==1.2.71 \
-    colorama==0.4.4 \
-    pretty-errors==1.2.19 \
-    pillow==10.2.0 \
-    requests==2.31.0 \
-    tqdm==4.59.0 \
-    cryptography>=42.0.5 \
-    pycryptodome>=3.20.0 \
-    packaging>=21.0 \
-    "lxml[html-clean]>=5.2.1" \
-    confz>=2.0.1 \
-    pydantic-extra-types>=2.9.0 \
-    pendulum>=3.0.0 \
-    slimeface>=2024.9.27 \
-    fastapi>=0.109.0 \
-    uvicorn>=0.27.0 \
-    websockets>=12.0 \
-    pyyaml>=6.0
+COPY pyproject.toml uv.lock ./
+RUN uv pip install --system --no-cache -i https://pypi.tuna.tsinghua.edu.cn/simple .
 
 # ============================================
 # Stage 2: Runtime - 最终运行镜像
