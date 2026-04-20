@@ -318,6 +318,11 @@ function initConfigPage() {
             });
 
             showToast('配置已保存', 'success');
+
+            // 同步更新扫描目录
+            if (inputDir) {
+                document.getElementById('scan-directory').value = inputDir;
+            }
         } catch (error) {
             showToast('保存配置失败: ' + error.message, 'error');
         }
