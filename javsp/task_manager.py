@@ -113,6 +113,15 @@ class TaskManager:
             movie.hard_sub = m.get("hard_sub", False)
             movie_objects.append(movie)
 
+        # 添加到扫描历史记录
+        scheduler = get_scheduler()
+        for movie in movie_objects:
+            scheduler.history.add_pending(
+                movie.dvdid,
+                movie.cid,
+                movie.files
+            )
+
         # 在线程池中运行刮削
         loop = asyncio.get_event_loop()
 
