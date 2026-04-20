@@ -201,6 +201,10 @@ const API = {
 
         async batchDeleteFiles(keys) {
             return API.request('POST', '/scheduler/batch-delete-files', { keys });
+        },
+
+        async backfillOutputDir() {
+            return API.request('POST', '/scheduler/backfill-output-dir');
         }
     }
 };

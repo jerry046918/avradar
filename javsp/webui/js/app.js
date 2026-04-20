@@ -597,6 +597,9 @@ function initHistoryPage() {
     // 批量删除按钮
     document.getElementById('batch-delete-files').addEventListener('click', batchDeleteFiles);
 
+    // 补全路径按钮
+    document.getElementById('backfill-output-dir').addEventListener('click', backfillOutputDir);
+
     // 执行日志相关事件
     const refreshExecLogsBtn = document.getElementById('refresh-exec-logs');
     if (refreshExecLogsBtn) {
@@ -1479,7 +1482,34 @@ window.viewExecutionLogDetails = viewExecutionLogDetails;
 window.deleteExecutionLog = deleteExecutionLog;
 window.clearExecutionLogs = clearExecutionLogs;
 window.updateBatchDeleteButton = updateBatchDeleteButton;
+
+/**
+ * 补全历史记录的 output_dir
+ */
+async function backfillOutputDir() {
+    if (!confirm('将根据配置的输出目录模板，为缺少路径的成功记录补全输出目录。是否继续？')) {
+        return;
+    }
+
+    const btn = document.getElementById('backfill-output-dir');
+    btn.disabled = true;
+    btn.textContent = '补全中...';
+
+    try {
+        const result = await API.scheduler.backfillOutputDir();
+        if (result.success) {
+            showToast(result.message, 'success');
+            loadHistoryRecords();
+        }
+    } catch (error) {
+        showToast('补全失败: ' + error.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '补全路径';
+    }
+}
 window.batchDeleteFiles = batchDeleteFiles;
+window.backfillOutputDir = backfillOutputDir;
 
 // 初始化应用
 document.addEventListener('DOMContentLoaded', initApp);
