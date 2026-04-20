@@ -716,7 +716,7 @@ function displayHistoryRecords(records) {
                         </div>
                         <div class="history-item-actions">
                             <button class="btn btn-small btn-secondary" onclick="retryRecord('${escapeHtml(movieId)}')" ${record.status === 'success' ? 'disabled' : ''}>重试</button>
-                            <button class="btn btn-small btn-danger" onclick="deleteHistoryRecord('${escapeHtml(movieId)}')">删除</button>
+                            <button class="btn btn-small btn-danger" onclick="deleteHistoryRecord('${escapeHtml(movieId)}', ${canSelect})">删除</button>
                         </div>
                     </div>
                 </div>
@@ -796,20 +796,41 @@ function goToHistoryPage(page) {
 /**
  * 删除历史记录
  */
-async function deleteHistoryRecord(key) {
-    if (!confirm(`确定要删除记录 "${key}" 吗？`)) {
+async function deleteHistoryRecord(key, hasFiles) {
+    const msg = hasFiles
+        ? `确定要删除 "${key}" 吗？\n\n此操作将同时删除关联的源文件和输出目录，不可恢复。`
+        : `确定要删除记录 "${key}" 吗？`;
+    if (!confirm(msg)) {
         return;
     }
 
     try {
-        const result = await API.scheduler.deleteRecord(key);
-        if (result.success) {
-            showToast(result.message, 'success');
-            loadHistoryRecords();
-            loadHistoryStatistics();
+        if (hasFiles) {
+            const result = await API.scheduler.batchDeleteFiles([key]);
+            if (result.success) {
+                const r = result.results[0];
+                if (r && r.success) {
+                    const parts = [];
+                    if (r.deleted_output_dir) parts.push('输出目录');
+                    if (r.deleted_source_files && r.deleted_source_files.length > 0) parts.push(`${r.deleted_source_files.length} 个源文件`);
+                    showToast(`已删除 "${key}"${parts.length ? '（含' + parts.join('、') + '）' : ''}`, 'success');
+                    if (r.warnings && r.warnings.length > 0) {
+                        showToast(r.warnings.join('; '), 'warning');
+                    }
+                } else {
+                    showToast(r ? r.error : '删除失败', 'error');
+                }
+            }
         } else {
-            showToast(result.message, 'warning');
+            const result = await API.scheduler.deleteRecord(key);
+            if (result.success) {
+                showToast(result.message, 'success');
+            } else {
+                showToast(result.message, 'warning');
+            }
         }
+        loadHistoryRecords();
+        loadHistoryStatistics();
     } catch (error) {
         showToast('删除失败: ' + error.message, 'error');
     }
