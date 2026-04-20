@@ -17,7 +17,6 @@ ENV/
 .eggs/
 *.egg-info/
 *.egg
-uv.lock
 
 # 测试
 unittest/
