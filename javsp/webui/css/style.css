@@ -933,6 +933,35 @@ input[type="number"]:focus {
     font-style: italic;
 }
 
+.history-item-paths {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+}
+
+.path-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.path-output {
+    background: #d4edda;
+    color: var(--success-color);
+}
+
+.path-missing {
+    background: #fff3cd;
+    color: var(--warning-color);
+    font-style: italic;
+}
+
 .history-item-footer {
     display: flex;
     flex-wrap: wrap;

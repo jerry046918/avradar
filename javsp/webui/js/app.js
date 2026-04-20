@@ -710,7 +710,14 @@ function displayHistoryRecords(records) {
                             <span class="history-item-status ${statusClass}">${statusText}</span>
                         </div>
                         <div class="history-item-files">
-                            ${files.length > 0 ? files.map(f => `<span class="file-tag">${escapeHtml(f)}</span>`).join('') : '<span class="no-files">无文件信息</span>'}
+                            ${files.length > 0 ? files.map(f => `<span class="file-tag file-tag-input">${escapeHtml(f)}</span>`).join('') : '<span class="no-files">无文件信息</span>'}
+                        </div>
+                        <div class="history-item-paths">
+                            ${record.output_dir
+                                ? `<span class="path-tag path-output" title="${escapeHtml(record.output_dir)}">输出: ${escapeHtml(record.output_dir)}</span>`
+                                : (record.status === 'success'
+                                    ? '<span class="path-tag path-missing">输出目录: 未记录</span>'
+                                    : '')}
                         </div>
                         <div class="history-item-footer">
                             <span class="history-item-time">最后尝试: ${lastAttempt}</span>
