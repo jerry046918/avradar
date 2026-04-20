@@ -6,7 +6,7 @@ import subprocess
 from glob import glob
 
 
-def test_javsp_exe():
+def test_avradar_exe():
     cwd = os.getcwd()
     dist_dir = os.path.normpath(os.path.join(os.path.dirname(__file__) + '/../dist'))
     os.chdir(dist_dir)
@@ -16,7 +16,7 @@ def test_javsp_exe():
     FILE = '300MAAN-642.RIP.f4v'
     try:
         os.system(f"fsutil file createnew {FILE} {size}")
-        r = subprocess.run(f"JavSP.exe --auto-exit --input . --output {tmp_folder}".split(), capture_output=True, encoding='utf-8')
+        r = subprocess.run(f"AVRadar.exe --auto-exit --input . --output {tmp_folder}".split(), capture_output=True, encoding='utf-8')
         print(r.stdout, r.stderr.encode().decode("unicode_escape"), sep='\n')
         r.check_returncode()
         # Check generated files

@@ -10,5 +10,4 @@ RUN uv venv && \
 FROM python:3.12-slim as runner
 WORKDIR /app
 COPY --from=builder /app/ /app/
-ENTRYPOINT ["/app/.venv/bin/javsp"]
-CMD ["-i", "/video"]
+ENTRYPOINT ["/app/.venv/bin/server"]

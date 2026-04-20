@@ -17,8 +17,8 @@ import csv
 
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from javsp.web.base import *
-from javsp.config import cfg
+from avradar.web.base import *
+from avradar.config import cfg
 
 
 def get_javbus_genre():

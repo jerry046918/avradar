@@ -2,7 +2,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from javsp.lib import * 
+from avradar.lib import * 
 
 
 def test_detect_special_attr():

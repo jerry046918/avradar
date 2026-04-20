@@ -16,10 +16,10 @@ include_files: List[Tuple[str, str]] = [
 
 includes = []
 
-for file in os.listdir('javsp/web'):
+for file in os.listdir('avradar/web'):
     name, ext = os.path.splitext(file)
     if ext == '.py':
-        includes.append('javsp.web.' + name)
+        includes.append('avradar.web.' + name)
 
 packages = [ 
     'pendulum' # pydantic_extra_types depends on pendulum
@@ -32,16 +32,16 @@ build_exe = {
     'packages': packages,
 }
 
-javsp = Executable(
-    './javsp/__main__.py', 
-    target_name='JavSP', 
+avradar = Executable(
+    './avradar/__main__.py',
+    target_name='AVRadar',
     base=base,
     icon='./image/JavSP.ico',
 )
 
 setup(
-    name='JavSP',
-    options = {'build_exe': build_exe}, 
-    executables=[javsp]
+    name='AVRadar',
+    options = {'build_exe': build_exe},
+    executables=[avradar]
 )
 

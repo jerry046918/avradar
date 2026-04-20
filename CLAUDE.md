@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-JavSP is a multi-source AV metadata scraper. It extracts video IDs from filenames, scrapes metadata from multiple websites, aggregates the data, and creates NFO files for media centers like Emby, Jellyfin, and Kodi.
+AVRadar (formerly JavSP) is a multi-source AV metadata scraper. It extracts video IDs from filenames, scrapes metadata from multiple websites, aggregates the data, and creates NFO files for media centers like Emby, Jellyfin, and Kodi.
 
 ## Build & Test Commands
 
@@ -18,7 +18,7 @@ uv run javsp
 # Run the WebUI server
 uv run server
 # or
-uv run python -m javsp.server
+uv run python -m avradar.server
 
 # Run all unit tests
 uv run pytest unittest/
@@ -45,7 +45,7 @@ docker compose up -d
 docker compose build --no-cache && docker compose up -d
 
 # View logs
-docker logs javsp-webui -f
+docker logs avradar-webui -f
 
 # Stop container
 docker compose down
@@ -56,8 +56,8 @@ Access WebUI at `http://localhost:8080`
 ## Architecture
 
 ### Entry Points
-- `javsp/__main__.py`: CLI entry point with `entry()` function
-- `javsp/server.py`: WebUI FastAPI server entry point
+- `avradar/__main__.py`: CLI entry point with `entry()` function
+- `avradar/server.py`: WebUI FastAPI server entry point
 
 ### Core Processing Pipeline (`__main__.py`)
 - `parallel_crawler()`: Multi-threaded scraping from multiple sites
@@ -65,20 +65,20 @@ Access WebUI at `http://localhost:8080`
 - `RunNormalMode()`: Main processing pipeline for all movies
 - `RunNormalModeWithCallback()`: Pipeline variant for WebUI with progress callbacks
 
-### Core Data Types (`javsp/datatype.py`)
+### Core Data Types (`avradar/datatype.py`)
 - `Movie`: Represents a video file with its ID (dvdid/cid), associated files, and scraped info
 - `MovieInfo`: Contains all metadata fields (title, actress, cover, genre, etc.)
   - `get_info_dic()`: Returns dict for template filling (handles empty config lists safely)
 - `GenreMap`: CSV-based mapping for normalizing genre tags across sites
 
-### Configuration (`javsp/config.py`)
+### Configuration (`avradar/config.py`)
 - Uses `confz` + Pydantic for configuration from `config.yml`
 - `Cfg` class is the singleton config accessor
-- Supports environment variables with `JAVSP_` prefix and CLI args with `-o` prefix
+- Supports environment variables with `AVRADAR_` prefix (backward compat: `JAVSP_`) and CLI args with `-o` prefix
 - `Cfg.reload()`: Clears singleton cache and reloads config from file
 - Key config classes: `Scanner`, `Network`, `Crawler`, `Summarizer`, `Translator`, `WebUIConfig`, `SchedulerConfig`
 
-### Web Crawlers (`javsp/web/`)
+### Web Crawlers (`avradar/web/`)
 Each crawler module follows a consistent pattern:
 1. Exports `parse_data(movie: MovieInfo)` function that populates the MovieInfo object
 2. Uses `Request` class from `base.py` for HTTP requests (handles proxy, cloudscraper)
@@ -94,17 +94,17 @@ Cookie requirements by crawler:
 - **No cookie needed**: airav, avsox, avwiki, dl_getchu, fc2, fc2fan, fc2ppvdb, gyutto, jav321, javbus, javlib, javmenu, njav
 - **Built-in age verification**: fanza, mgstage, prestige (handled automatically)
 - **Auto-acquired**: arzon, arzon_iv
-- **Login required**: javdb (reads from browser cookies via `javsp/chromium.py`)
+- **Login required**: javdb (reads from browser cookies via `avradar/chromium.py`)
 
-### ID Extraction (`javsp/avid.py`)
+### ID Extraction (`avradar/avid.py`)
 - `get_id()`: Extracts DVD ID from filename using regex patterns
 - Handles special formats: FC2, HEYDOUGA, GETCHU, GYUTTO, cid formats
 
-### WebUI Architecture (`javsp/server.py` + `javsp/api/`)
+### WebUI Architecture (`avradar/server.py` + `avradar/api/`)
 
 FastAPI-based web interface with:
 
-**API Routes** (`javsp/api/`):
+**API Routes** (`avradar/api/`):
 - `config.py`: Configuration management (`/api/config`)
 - `crawlers.py`: Crawler testing and cookie management (`/api/crawlers`)
 - `tasks.py`: Scan and scraping tasks (`/api/tasks`)
@@ -119,7 +119,7 @@ FastAPI-based web interface with:
   - `ExecutionLogManager`: Stores task execution logs in JSON
   - `ScanScheduler`: Background thread for scheduled scanning
 
-**Frontend** (`javsp/webui/`):
+**Frontend** (`avradar/webui/`):
 - Vanilla JS single-page application
 - WebSocket connection (`/ws/progress`) for real-time progress updates
 
@@ -131,7 +131,7 @@ FastAPI-based web interface with:
 5. `generate_names()`: Generates output paths from template patterns
 6. `write_nfo()`: Creates NFO file with final metadata
 
-### Web Exceptions (`javsp/web/exceptions.py`)
+### Web Exceptions (`avradar/web/exceptions.py`)
 - `CrawlerError`: Base class for all crawler errors
 - `MovieNotFoundError`: Movie not found on site
 - `MovieDuplicateError`: Multiple matches found
@@ -194,12 +194,12 @@ else:
 
 ## Adding a New Crawler
 
-1. Create `javsp/web/<name>.py`
-2. Import base utilities: `from javsp.web.base import *`
+1. Create `avradar/web/<name>.py`
+2. Import base utilities: `from avradar.web.base import *`
 3. Define `parse_data(movie: MovieInfo)` function
 4. Add crawler name to `CrawlerID` enum in `config.py`
 5. Add test fixture JSON to `unittest/data/<avid> (<name>).json`
-6. Update `CRAWLER_INFO` in `javsp/api/crawlers.py` with cookie type info
+6. Update `CRAWLER_INFO` in `avradar/api/crawlers.py` with cookie type info
 
 ## Debugging Tips
 

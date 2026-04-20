@@ -29,8 +29,8 @@ RUN uv pip install --system --no-cache -i https://pypi.tuna.tsinghua.edu.cn/simp
 # ============================================
 FROM python:3.12-slim
 
-LABEL maintainer="JavSP"
-LABEL description="JavSP WebUI - AV Metadata Scraper"
+LABEL maintainer="AVRadar"
+LABEL description="AVRadar WebUI - AV Metadata Scraper"
 
 # 设置环境变量
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -56,7 +56,7 @@ COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/pytho
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # 复制项目代码
-COPY javsp/ ./javsp/
+COPY avradar/ ./avradar/
 
 # 复制资源文件（排除大文件）
 COPY image/JavSP.ico ./image/
@@ -80,4 +80,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')" || exit 1
 
 # 启动命令
-CMD ["python", "-m", "javsp.server"]
+CMD ["python", "-m", "avradar.server"]

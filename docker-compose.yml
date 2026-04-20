@@ -1,10 +1,10 @@
 services:
-  javsp-webui:
+  avradar-webui:
     build:
       context: .
       dockerfile: Dockerfile
-    image: javsp-webui:latest
-    container_name: javsp-webui
+    image: avradar-webui:latest
+    container_name: avradar-webui
     ports:
       - "8080:8080"
     volumes:
@@ -14,16 +14,16 @@ services:
       - ./data:/app/config
     environment:
       - TZ=Asia/Shanghai
-      - JAVSP_CONFIG=/app/config/config.yml
+      - AVRADAR_CONFIG=/app/config/config.yml
       # 数据目录（用于存放历史记录、日志等）
-      - JAVSP_DATA_DIR=/app/config
+      - AVRADAR_DATA_DIR=/app/config
       # 媒体根目录
-      - JAVSP_MEDIA_DIR=/app/media
+      - AVRADAR_MEDIA_DIR=/app/media
       # 可通过环境变量覆盖配置
-      # - JAVSP_WEBUI__HOST=0.0.0.0
-      # - JAVSP_WEBUI__PORT=8080
+      # - AVRADAR_WEBUI__HOST=0.0.0.0
+      # - AVRADAR_WEBUI__PORT=8080
       # 代理设置（如果需要）
-      # - JAVSP_NETWORK__PROXY_SERVER=http://host.docker.internal:7890
+      # - AVRADAR_NETWORK__PROXY_SERVER=http://host.docker.internal:7890
     restart: unless-stopped
     logging:
       driver: "json-file"

@@ -57,5 +57,5 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JavSP-${{ env.VERSION }}-${{ matrix.os }}
+          name: AVRadar-${{ env.VERSION }}-${{ matrix.os }}
           path: dist

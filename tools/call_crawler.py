@@ -15,16 +15,16 @@ pretty_errors.configure(display_link=True)
 file_dir = os.path.dirname(__file__)
 data_dir = os.path.abspath(os.path.join(file_dir, '../unittest/data'))
 sys.path.insert(0, os.path.abspath(os.path.join(file_dir, '..')))
-from javsp.datatype import MovieInfo
+from avradar.datatype import MovieInfo
 
 
 # 搜索抓取器并导入它们
 all_crawler = {}
 exclude_files = ['fc2fan']
-for file in os.listdir('../javsp/web'):
+for file in os.listdir('../avradar/web'):
     name, ext = os.path.splitext(file)
     if ext == '.py' and name not in exclude_files:
-        modu = 'javsp.web.' + name
+        modu = 'avradar.web.' + name
         __import__(modu)
         if hasattr(sys.modules[modu], 'parse_data'):
             parser = getattr(sys.modules[modu], 'parse_data')

@@ -4,7 +4,7 @@ import re
 
 arg_parser = ArgumentParser(
     prog='config migration',
-    description='migration your javsp config to yaml')
+    description='migration your avradar config to yaml')
 
 arg_parser.add_argument('-i', '--input', help='path to config.ini')
 arg_parser.add_argument('-o', '--output', help='path to output config', default="config.yml")

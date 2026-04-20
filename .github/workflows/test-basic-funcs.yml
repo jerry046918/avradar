@@ -44,9 +44,3 @@ jobs:
       run: uv run pytest unittest/test_file.py
     - name: Test func.py
       run: uv run pytest unittest/test_func.py
-    - name: Upload log as artifact
-      uses: actions/upload-artifact@v4
-      if: ${{ always() }}
-      with:
-        name: JavSP-basic-funcs-${{ matrix.os }}.log
-        path: javspn/JavSP.log
