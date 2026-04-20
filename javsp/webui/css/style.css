@@ -935,31 +935,54 @@ input[type="number"]:focus {
 
 .history-item-paths {
     display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
+    flex-direction: column;
+    gap: 4px;
     margin-bottom: 8px;
 }
 
-.path-tag {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 4px;
+.path-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.path-label {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: var(--bg-color);
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+.path-label-output {
+    background: #d1e7dd;
+    color: #0f5132;
+}
+
+.path-label-missing {
+    background: #fff3cd;
+    color: #856404;
+}
+
+.path-value {
     font-size: 0.8rem;
-    max-width: 100%;
+    color: var(--text-color);
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    font-size: 0.75rem;
+    color: var(--text-muted);
 }
 
-.path-output {
-    background: #d4edda;
-    color: var(--success-color);
-}
-
-.path-missing {
-    background: #fff3cd;
-    color: var(--warning-color);
+.path-value-missing {
     font-style: italic;
+    color: var(--warning-color);
 }
 
 .history-item-footer {

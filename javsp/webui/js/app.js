@@ -709,14 +709,12 @@ function displayHistoryRecords(records) {
                             <span class="history-item-id">${escapeHtml(movieId)}</span>
                             <span class="history-item-status ${statusClass}">${statusText}</span>
                         </div>
-                        <div class="history-item-files">
-                            ${files.length > 0 ? files.map(f => `<span class="file-tag file-tag-input">${escapeHtml(f)}</span>`).join('') : '<span class="no-files">无文件信息</span>'}
-                        </div>
                         <div class="history-item-paths">
+                            ${files.length > 0 ? files.map(f => `<div class="path-row"><span class="path-label">输入</span><span class="path-value" title="${escapeHtml(f)}">${escapeHtml(f)}</span></div>`).join('') : ''}
                             ${record.output_dir
-                                ? `<span class="path-tag path-output" title="${escapeHtml(record.output_dir)}">输出: ${escapeHtml(record.output_dir)}</span>`
+                                ? `<div class="path-row"><span class="path-label path-label-output">输出</span><span class="path-value" title="${escapeHtml(record.output_dir)}">${escapeHtml(record.output_dir)}</span></div>`
                                 : (record.status === 'success'
-                                    ? '<span class="path-tag path-missing">输出目录: 未记录</span>'
+                                    ? '<div class="path-row"><span class="path-label path-label-missing">输出</span><span class="path-value path-value-missing">未记录</span></div>'
                                     : '')}
                         </div>
                         <div class="history-item-footer">
