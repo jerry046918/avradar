@@ -60,10 +60,9 @@ async def browse_directory(path: Optional[str] = None):
         except PermissionError:
             raise HTTPException(status_code=403, detail=f"没有权限访问目录: {target_path}")
 
-        # 确定父目录（但不允许浏览到媒体目录之上）
+        # 确定父目录
         parent_path = None
-        media_root = Path(DEFAULT_MEDIA_DIR).resolve()
-        if target_path.parent != target_path and target_path != media_root:
+        if target_path.parent != target_path:
             parent_path = str(target_path.parent)
 
         return BrowseResult(
@@ -159,10 +158,9 @@ async def list_directory(path: str):
         except PermissionError:
             raise HTTPException(status_code=403, detail=f"没有权限访问目录: {target_path}")
 
-        # 确定父目录（不超出媒体目录）
+        # 确定父目录
         parent_path = None
-        media_root = Path(DEFAULT_MEDIA_DIR).resolve()
-        if target_path.parent != target_path and target_path != media_root:
+        if target_path.parent != target_path:
             parent_path = str(target_path.parent)
 
         return {
