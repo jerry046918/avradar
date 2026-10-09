@@ -219,7 +219,8 @@ def evaluate_xpaths(skeleton_text: str, xpaths):
 
 
 def main(argv=None):
-    sys.stdout.reconfigure(errors='replace')   # Windows 控制台遇 ⟨⟩ 不炸
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='replace')   # Windows 控制台遇 ⟨⟩ 不炸
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('inputs', nargs='+', help='URL(http/https) 或本地 HTML 文件路径,可多个')
@@ -243,13 +244,13 @@ def main(argv=None):
         try:
             html, provenance = load_input(source, proxy)
             skeleton = sanitize_html(html, labels, provenance)
+            out = Path(args.output) if args.output else default_output(source)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(skeleton, encoding='utf-8')
         except Exception as e:
             print(f'[FAIL] {source}: {classify_error(e)}', file=sys.stderr)
             failed += 1
             continue
-        out = Path(args.output) if args.output else default_output(source)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(skeleton, encoding='utf-8')
         print(f'[OK] {source} -> {out} '
               f'(骨架 {len(skeleton) // 1024} KB, 原文 {len(html) // 1024} KB)')
         if args.xpath:

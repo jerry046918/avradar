@@ -282,3 +282,44 @@ def test_load_input_uppercase_scheme_is_url(monkeypatch):
     html, provenance = sp.load_input('HTTPS://example.com/x')
     assert captured['url'] == 'HTTPS://example.com/x'
     assert provenance == 'HTTPS://example.com/x'
+
+
+def test_evaluate_xpaths_invalid_expression(capsys):
+    out = run()
+    sp.evaluate_xpaths(out, ["//div[@class="])
+    printed = capsys.readouterr().out
+    assert '[INVALID]' in printed
+
+
+def test_main_mixed_success_failure_exit_zero(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    good = tmp_path / 'good.html'
+    good.write_text(HTML, encoding='utf-8')
+    with pytest.raises(SystemExit) as exc:
+        sp.main([str(good), str(tmp_path / 'missing.html')])
+    assert exc.value.code == 0
+    captured = capsys.readouterr()
+    assert '[OK]' in captured.out and '[FAIL]' in captured.err
+
+
+def test_main_output_guard_rejects_multiple_inputs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    a = tmp_path / 'a.html'
+    a.write_text(HTML, encoding='utf-8')
+    b = tmp_path / 'b.html'
+    b.write_text(HTML, encoding='utf-8')
+    with pytest.raises(SystemExit) as exc:
+        sp.main([str(a), str(b), '-o', 'out.html'])
+    assert exc.value.code == 2
+
+
+def test_main_unwritable_output_counts_as_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    good = tmp_path / 'good.html'
+    good.write_text(HTML, encoding='utf-8')
+    blocker = tmp_path / 'blocker'
+    blocker.write_text('x', encoding='utf-8')      # 一个普通文件,当目录用必然失败
+    with pytest.raises(SystemExit) as exc:
+        sp.main([str(good), '-o', str(blocker / 'sub' / 'out.html')])
+    assert exc.value.code == 1
+    assert '[FAIL]' in capsys.readouterr().err
