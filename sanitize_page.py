@@ -28,6 +28,30 @@ URL_ATTRS = {'href', 'src', 'srcset', 'action', 'poster'}
 # data-* 中值按 URL 规则脱敏的名字后缀(懒加载图片等)
 URL_DATA_SUFFIXES = ('-src', '-url', '-original', '-bg')
 
+# 自动提取失败时的兜底白名单(各站常见字段标签,含繁中/日/英)
+BASE_LABELS = {
+    '識別碼:', '發行日期:', '長度:', '導演:', '制作商:', '發行商:', '系列:', '演員:', '出演者',
+    '出演者:', '品番:', 'シリーズ:', 'メーカー:', 'レーベル:', '監督:', '収録時間:',
+    'Release Date:', 'Director:', 'Maker:', 'Studio:', 'Label:', 'Series:', 'Runtime:', 'ID:',
+}
+
+# 匹配爬虫源码里的 text()='...' / text()="..." 字面量
+TEXT_LITERAL_RE = re.compile(r"""text\(\)\s*=\s*(['"])(.+?)\1""")
+
+
+def build_labels(web_dir: Path, extra=()) -> set:
+    """白名单 = 爬虫源码提取 ∪ BASE_LABELS ∪ CLI 追加"""
+    labels = set(BASE_LABELS) | set(extra)
+    if web_dir.is_dir():
+        for py in web_dir.glob('*.py'):
+            try:
+                src = py.read_text(encoding='utf-8')
+            except OSError:
+                continue
+            for m in TEXT_LITERAL_RE.finditer(src):
+                labels.add(m.group(2).strip())
+    return labels
+
 
 def _ph(kind: str, text: str) -> str:
     """占位符:⟨kind:字符数⟩,数学尖括号不会与 HTML 语法混淆"""

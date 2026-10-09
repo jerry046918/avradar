@@ -143,3 +143,19 @@ def test_url_userinfo_stripped():
 def test_malformed_url_does_not_crash():
     out = sp.sanitize_html('<a href="http://[::1/x">x</a>', set(), 't')
     assert '[::1/x' not in out              # 无泄露
+
+
+def test_build_labels_merges_crawlers_base_and_cli(tmp_path):
+    web = tmp_path / 'web'
+    web.mkdir()
+    (web / 'fake_crawler.py').write_text(
+        'el = tree.xpath("//span[text()=\'レーベル:\']")\n', encoding='utf-8')
+    labels = sp.build_labels(web, extra=['自定义标签:'])
+    assert 'レーベル:' in labels       # 从爬虫源码提取
+    assert '自定义标签:' in labels     # CLI 追加
+    assert '識別碼:' in labels         # 兜底清单
+
+
+def test_build_labels_missing_dir_falls_back_to_base(tmp_path):
+    labels = sp.build_labels(tmp_path / 'nope', ())
+    assert labels == sp.BASE_LABELS
