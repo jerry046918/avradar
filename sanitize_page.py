@@ -245,6 +245,11 @@ def main(argv=None):
             html, provenance = load_input(source, proxy)
             skeleton = sanitize_html(html, labels, provenance)
             out = Path(args.output) if args.output else default_output(source)
+            if not args.output:
+                n = 1
+                while out.exists():       # 同秒的同名输入(如不同目录同文件名)避免互相覆盖
+                    n += 1
+                    out = out.with_name(f'{out.stem}_{n}{out.suffix}')
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(skeleton, encoding='utf-8')
         except Exception as e:

@@ -323,3 +323,18 @@ def test_main_unwritable_output_counts_as_failure(tmp_path, monkeypatch, capsys)
         sp.main([str(good), '-o', str(blocker / 'sub' / 'out.html')])
     assert exc.value.code == 1
     assert '[FAIL]' in capsys.readouterr().err
+
+
+def test_main_same_second_same_stem_no_clobber(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    d1 = tmp_path / 'd1'
+    d2 = tmp_path / 'd2'
+    d1.mkdir()
+    d2.mkdir()
+    (d1 / 'page.html').write_text(HTML, encoding='utf-8')
+    (d2 / 'page.html').write_text(HTML, encoding='utf-8')
+    with pytest.raises(SystemExit) as exc:
+        sp.main([str(d1 / 'page.html'), str(d2 / 'page.html')])
+    assert exc.value.code == 0
+    files = list((tmp_path / 'skeleton').glob('page_*.html'))
+    assert len(files) == 2                          # 同秒同名输入不互相覆盖
