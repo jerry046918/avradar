@@ -5,6 +5,7 @@
 
 规则详见 docs/superpowers/specs/2026-10-10-html-sanitizer-design.md
 """
+import argparse
 import re
 import sys
 from datetime import datetime
@@ -58,6 +59,8 @@ def classify_error(exc: Exception) -> str:
     msg = str(exc)
     if 'ProxyError' in msg:
         return '代理不可用'
+    if 'Read timed out' in msg:
+        return '读超时'
     if 'ConnectTimeout' in msg or 'timed out' in msg:
         return '连接超时'
     if 'SSLEOFError' in msg or 'UNEXPECTED_EOF' in msg:
@@ -71,7 +74,7 @@ def classify_error(exc: Exception) -> str:
 
 def load_input(source: str, proxy=None):
     """返回 (html文本, 溯源描述);URL 用 requests 抓取,否则按本地文件读"""
-    if re.match(r'^https?://', source):
+    if re.match(r'^https?://', source, re.IGNORECASE):
         proxies = {'http': proxy, 'https': proxy} if proxy else None
         resp = requests.get(source, headers={'User-Agent': UA}, proxies=proxies,
                             timeout=20, verify=False)
@@ -85,8 +88,8 @@ def load_input(source: str, proxy=None):
 def default_output(source: str) -> Path:
     """URL 取 host(去 www.),本地文件取去扩展名文件名;非法字符转下划线"""
     ts = datetime.now().strftime('%Y%m%d-%H%M%S')
-    m = re.match(r'^https?://([^/]+)', source)
-    stem = m.group(1).removeprefix('www.') if m else Path(source).stem
+    m = re.match(r'^https?://', source, re.IGNORECASE)
+    stem = urlsplit(source).hostname.removeprefix('www.') if m else Path(source).stem
     return Path('skeleton') / f'{re.sub(r"[^\w.-]", "_", stem)}_{ts}.html'
 
 
@@ -190,3 +193,70 @@ def sanitize_html(html: str, labels, source: str) -> str:
     body = re.sub(r'%E2%9F%A9', '⟩', body)
     stamp = datetime.now().isoformat(timespec='seconds')
     return f'<!-- sanitized: {source} | {stamp} | rules v1 -->\n{body}'
+
+
+def evaluate_xpaths(skeleton_text: str, xpaths):
+    """对脱敏后的骨架逐条求值 xpath,打印命中情况"""
+    parser = etree.HTMLParser(encoding='utf-8')
+    root = etree.fromstring(skeleton_text.encode('utf-8'), parser=parser)
+    for xp in xpaths:
+        try:
+            hits = root.xpath(xp)
+        except etree.XPathError as e:
+            print(f'  [INVALID] {xp} -> {e}')
+            continue
+        if not isinstance(hits, list):   # bool 或标量(count() 返回 float),没有 len()
+            print(f'  [{"OK" if hits else "MISS"}] {xp} -> {hits}')
+            continue
+        print(f'  [{"OK" if hits else "MISS"}] {xp} -> {len(hits)} 个匹配')
+        for h in hits[:3]:
+            if isinstance(h, etree._Element):
+                ident = h.get('id') or h.get('class') or ''
+                suffix = f' #{ident}' if ident else ''
+                print(f'      <{h.tag}{suffix}>')
+            else:
+                print(f'      {h}')
+
+
+def main(argv=None):
+    sys.stdout.reconfigure(errors='replace')   # Windows 控制台遇 ⟨⟩ 不炸
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('inputs', nargs='+', help='URL(http/https) 或本地 HTML 文件路径,可多个')
+    ap.add_argument('-o', '--output', help='输出文件路径(仅单个输入时可用)')
+    ap.add_argument('--proxy', default=DEFAULT_PROXY, help=f'代理地址,默认 {DEFAULT_PROXY}')
+    ap.add_argument('--no-proxy', action='store_true', help='直连,不走代理')
+    ap.add_argument('--label', action='append', default=[], metavar='TEXT',
+                    help='追加白名单标签文本,可多次')
+    ap.add_argument('--xpath', action='append', default=[], metavar='EXPR',
+                    help='对脱敏结果测试 xpath,可多次')
+    args = ap.parse_args(argv)
+
+    if args.output and len(args.inputs) > 1:
+        ap.error('--output 仅支持单个输入')
+
+    labels = build_labels(Path(__file__).resolve().parent / 'avradar' / 'web', args.label)
+    proxy = None if args.no_proxy else args.proxy
+
+    failed = 0
+    for source in args.inputs:
+        try:
+            html, provenance = load_input(source, proxy)
+            skeleton = sanitize_html(html, labels, provenance)
+        except Exception as e:
+            print(f'[FAIL] {source}: {classify_error(e)}', file=sys.stderr)
+            failed += 1
+            continue
+        out = Path(args.output) if args.output else default_output(source)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(skeleton, encoding='utf-8')
+        print(f'[OK] {source} -> {out} '
+              f'(骨架 {len(skeleton) // 1024} KB, 原文 {len(html) // 1024} KB)')
+        if args.xpath:
+            print('xpath 测试:')
+            evaluate_xpaths(skeleton, args.xpath)
+    sys.exit(1 if failed == len(args.inputs) else 0)
+
+
+if __name__ == '__main__':
+    main()

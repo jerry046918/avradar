@@ -178,8 +178,8 @@ def test_load_input_url_uses_proxy(monkeypatch):
     captured = {}
 
     def fake_get(url, headers=None, proxies=None, timeout=None, verify=False):
-        captured['proxies'] = proxies
-        captured['url'] = url
+        captured.update(url=url, headers=headers, proxies=proxies,
+                        timeout=timeout, verify=verify)
         return FakeResp()
 
     monkeypatch.setattr(sp.requests, 'get', fake_get)
@@ -189,6 +189,9 @@ def test_load_input_url_uses_proxy(monkeypatch):
     assert captured['url'] == 'https://example.com/x'
     assert captured['proxies'] == {'http': 'http://127.0.0.1:7897',
                                    'https': 'http://127.0.0.1:7897'}
+    assert captured['headers'] == {'User-Agent': sp.UA}
+    assert captured['timeout'] == 20
+    assert captured['verify'] is False
 
 
 def test_classify_error_common_cases():
@@ -222,3 +225,60 @@ def test_build_labels_extracts_double_quoted_literals(tmp_path):
         'el = tree.xpath(\'//span[text()="double:"]\')\n', encoding='utf-8')
     labels = sp.build_labels(web)
     assert 'double:' in labels
+
+
+def test_evaluate_xpaths_reports_hits(capsys):
+    out = run()
+    sp.evaluate_xpaths(out, ["//h3/text()", "//div[@class='nope']", 'count(//div)'])
+    printed = capsys.readouterr().out
+    assert '⟨text:21⟩' in printed       # 命中并展示脱敏后文本
+    assert '0 个匹配' in printed and 'MISS' in printed
+    assert '1.0' in printed             # count() 数字结果
+
+
+def test_main_end_to_end_local_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    src = tmp_path / 'in.html'
+    src.write_text(HTML, encoding='utf-8')
+    with pytest.raises(SystemExit) as exc:
+        sp.main([str(src), '--no-proxy', '--xpath', '//h3/text()'])
+    assert exc.value.code == 0
+    assert '[OK]' in capsys.readouterr().out
+    files = list((tmp_path / 'skeleton').glob('*.html'))
+    assert len(files) == 1
+    content = files[0].read_text(encoding='utf-8')
+    assert content.startswith('<!-- sanitized:')
+    assert '識別碼:' in content
+    assert 'ABP-647' not in content
+
+
+def test_main_all_failed_exit_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        sp.main([str(tmp_path / 'missing.html')])
+    assert exc.value.code == 1
+    assert '[FAIL]' in capsys.readouterr().err
+
+
+def test_classify_error_read_timeout():
+    assert '读超时' in sp.classify_error(Exception('Read timed out. (read timeout=20)'))
+
+
+def test_default_output_strips_userinfo():
+    p = sp.default_output('https://USER:PaSS@javbus.com/x')
+    assert p.name.startswith('javbus.com_')
+    assert 'USER' not in p.name and 'PaSS' not in p.name
+
+
+def test_load_input_uppercase_scheme_is_url(monkeypatch):
+    captured = {}
+
+    def fake_get(url, headers=None, proxies=None, timeout=None, verify=False):
+        captured['url'] = url
+        return type('R', (), {'text': '<html/>', 'apparent_encoding': 'utf-8',
+                              'raise_for_status': lambda self: None})()
+
+    monkeypatch.setattr(sp.requests, 'get', fake_get)
+    html, provenance = sp.load_input('HTTPS://example.com/x')
+    assert captured['url'] == 'HTTPS://example.com/x'
+    assert provenance == 'HTTPS://example.com/x'
