@@ -338,7 +338,7 @@ This regex only touches the UTF-8 percent-encoded forms of `⟨`/`⟩` themselve
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `uv run pytest unittest/test_sanitize_page.py -v`
-Expected: 12 passed (6 from Task 1 + 6 new, including the moved `test_all_original_text_gone`)
+Expected: 12 passed (6 from Task 1 + 6 new, including `test_all_original_text_gone`, deliberately deferred from Task 1 to here)
 
 - [ ] **Step 5: Commit**
 
