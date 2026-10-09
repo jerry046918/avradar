@@ -21,6 +21,13 @@ DEFAULT_PROXY = 'http://127.0.0.1:7897'
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36')
 
+# 值原样保留的结构性属性
+STRUCTURAL_ATTRS = {'class', 'id', 'name', 'for', 'type', 'rel', 'role'}
+# 值按 URL 规则脱敏的属性
+URL_ATTRS = {'href', 'src', 'srcset', 'action', 'poster'}
+# data-* 中值按 URL 规则脱敏的名字后缀(懒加载图片等)
+URL_DATA_SUFFIXES = ('-src', '-url', '-original', '-bg')
+
 
 def _ph(kind: str, text: str) -> str:
     """占位符:⟨kind:字符数⟩,数学尖括号不会与 HTML 语法混淆"""
@@ -40,6 +47,45 @@ def _sanitize_text(text, labels, code_kind=None):
     return _ph('text', text)
 
 
+def sanitize_url(value: str) -> str:
+    """保留 协议+域名+路径结构;最后一段路径与查询值脱敏"""
+    value = value.strip()
+    parts = urlsplit(value)
+    looks_like_url = bool(parts.scheme or parts.netloc) or value.startswith('/')
+    if not looks_like_url:
+        return _ph('text', value)
+    segs = parts.path.split('/')
+    for i in range(len(segs) - 1, -1, -1):
+        if segs[i]:
+            segs[i] = '⟨seg⟩'
+            break
+    query = '&'.join(f'{k}=⟨qp⟩' for k, _ in parse_qsl(parts.query, keep_blank_values=True))
+    return urlunsplit((parts.scheme, parts.netloc, '/'.join(segs), query, ''))
+
+
+def sanitize_srcset(value: str) -> str:
+    """srcset 含多个逗号分隔的 URL+描述符,逐项脱敏"""
+    entries = []
+    for entry in value.split(','):
+        bits = entry.strip().split()
+        if not bits:
+            continue
+        entries.append(' '.join([sanitize_url(bits[0])] + bits[1:]))
+    return ', '.join(entries)
+
+
+def _sanitize_attr(name: str, value: str) -> str:
+    if not value:
+        return value
+    if name in STRUCTURAL_ATTRS:
+        return value
+    if name in URL_ATTRS:
+        return sanitize_srcset(value) if name == 'srcset' else sanitize_url(value)
+    if name.startswith('data-') and name.endswith(URL_DATA_SUFFIXES):
+        return sanitize_url(value)
+    return _ph('text', value)
+
+
 def sanitize_tree(root, labels):
     """就地脱敏 lxml 树:节点全保留,只动文本,删注释/处理指令"""
     # 先物化列表再删,避免迭代中修改结构
@@ -47,6 +93,12 @@ def sanitize_tree(root, labels):
         if not isinstance(node.tag, str):          # 注释/PI 的 tag 不是字符串
             parent = node.getparent()
             if parent is not None:
+                if node.tail:                      # 删除注释前把 tail 并入相邻文本,避免丢文本节点
+                    prev = node.getprevious()
+                    if prev is not None:
+                        prev.tail = (prev.tail or '') + node.tail
+                    else:
+                        parent.text = (parent.text or '') + node.tail
                 parent.remove(node)
     for el in root.iter():
         if not isinstance(el.tag, str):
@@ -54,6 +106,8 @@ def sanitize_tree(root, labels):
         code_kind = {'script': 'js', 'style': 'css'}.get(el.tag)
         el.text = _sanitize_text(el.text, labels, code_kind)
         el.tail = _sanitize_text(el.tail, labels)
+        for name in list(el.attrib):
+            el.attrib[name] = _sanitize_attr(name, el.attrib[name])
 
 
 def sanitize_html(html: str, labels, source: str) -> str:
@@ -62,5 +116,8 @@ def sanitize_html(html: str, labels, source: str) -> str:
     root = etree.fromstring(html.encode('utf-8'), parser=parser)
     sanitize_tree(root, labels)
     body = etree.tostring(root, encoding='unicode', pretty_print=True, method='html')
+    # libxml2 会对 href/src 等 URL 属性做百分号编码,把占位符尖括号编码成 %E2%9F%A8/%E2%9F%A9,还原之
+    body = re.sub(r'%E2%9F%A8', '⟨', body, flags=re.IGNORECASE)
+    body = re.sub(r'%E2%9F%A9', '⟩', body, flags=re.IGNORECASE)
     stamp = datetime.now().isoformat(timespec='seconds')
     return f'<!-- sanitized: {source} | {stamp} | rules v1 -->\n{body}'

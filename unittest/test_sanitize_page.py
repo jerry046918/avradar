@@ -68,3 +68,58 @@ def test_whitespace_only_text_normalized():
     assert sp._sanitize_text('\n   ', set()) == ' '
     assert sp._sanitize_text('', set()) == ''
     assert sp._sanitize_text(None, set()) is None
+
+
+def test_structural_attrs_kept_verbatim():
+    out = run()
+    assert 'class="container"' in out
+    assert 'id="main"' in out
+    assert 'class="bigImage"' in out
+    assert 'name="description"' in out
+
+
+def test_content_attrs_placeholder():
+    out = run()
+    assert 'alt="⟨text:11⟩"' in out        # "photo words"
+    assert 'data-id="⟨text:5⟩"' in out     # "12345"
+    assert 'content="⟨text:15⟩"' in out    # "words and words"
+
+
+def test_url_attrs_structure_kept():
+    out = run()
+    # 协议+域名+路径保留,最后一段脱敏;相对路径同样处理
+    assert 'https://pics.example.com/big/2023/⟨seg⟩' in out
+    assert '/thumbs/⟨seg⟩' in out
+    # data-src 属 URL 形状的 data-*,走 URL 规则
+    assert 'https://cdn.example.net/v/⟨seg⟩' in out
+    # query 参数名保留、值脱敏
+    assert 'page=⟨qp⟩' in out and 'sort=⟨qp⟩' in out
+    assert 'cover.jpg' not in out and 'abc123' not in out and 'xyz456' not in out
+
+
+def test_srcset_multiple_urls():
+    html = ('<img srcset="https://cdn.example.com/a/one.jpg 1x, '
+            'https://cdn.example.com/a/two.jpg 2x"/>')
+    out = sp.sanitize_html(html, set(), 'test')
+    assert out.count('https://cdn.example.com/a/⟨seg⟩') == 2
+    assert '1x' in out and '2x' in out       # 尺寸描述符保留
+
+
+def test_non_url_attr_value_treated_as_text():
+    # javascript: 有 scheme,走 URL 规则:path='void(0)' 最后一段被替换
+    out = sp.sanitize_html('<a href="javascript:void(0)">x</a>', set(), 't')
+    assert 'href="javascript:⟨seg⟩"' in out
+
+
+def test_all_original_text_gone():
+    out = run()
+    for original in ('Some Page Title', 'Keyword ABC-123 title', 'ABP-647',
+                     'link text', 'photo words', 'words and words', '12345'):
+        assert original not in out, original
+
+
+def test_comment_tail_text_preserved_as_placeholder():
+    # 注释删除时其 tail 文本需并入相邻文本节点,脱敏后仍体现为占位符
+    out = sp.sanitize_html('<p>text<!-- c -->more</p>', set(), 't')
+    assert 'textmore' not in out
+    assert '⟨text:8⟩' in out
