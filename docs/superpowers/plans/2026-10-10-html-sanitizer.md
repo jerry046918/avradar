@@ -23,7 +23,7 @@
 - [ ] **Step 1: Capture the pre-existing test baseline**
 
 Run: `uv run pytest unittest/ -q 2>&1 | tail -5`
-Record which tests fail BEFORE this plan's changes (currently `test_file.py` has 2 pre-existing failures from unrelated uncommitted work). Task 6 compares against this baseline — the plan is only responsible for `test_sanitize_page.py` being green and for not adding new failures elsewhere.
+Record the failure count/list BEFORE this plan's changes — do NOT hard-code expectations: on this machine the full suite has many pre-existing failures dominated by live-network tests in `test_crawlers.py`/`test_proxyfree.py`, and the run takes ~7–8 minutes (needs Clash up). `unittest/test_sanitize_page.py` alone is the fast signal during development. Task 6 compares against this recorded baseline — the plan is only responsible for `test_sanitize_page.py` being green and for not adding new failures elsewhere.
 
 - [ ] **Step 2: Write failing tests (text rules only)**
 
@@ -258,7 +258,7 @@ def test_all_original_text_gone():
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `uv run pytest unittest/test_sanitize_page.py -v`
-Expected: new tests FAIL (`alt="photo words"` still present — attributes untouched), Task 1 tests still pass
+Expected: 5 failed / 7 passed — the 5 new attribute tests fail (`alt="photo words"` still present — attributes untouched) while `test_structural_attrs_kept_verbatim` passes trivially (structural attrs are already left untouched). Task 1 tests stay green.
 
 - [ ] **Step 3: Implement attribute rules + placeholder percent-encoding restore**
 
@@ -690,13 +690,13 @@ git commit -m "feat: add CLI entry, multi-input loop and xpath testing flag"
 
 - [ ] **Step 1: Run the entire test suite (offline regression)**
 
-Run: `uv run pytest unittest/ -v`
-Expected: compare against the baseline captured in Task 1 Step 1 — `test_sanitize_page.py` fully green, and no NEW failures in any pre-existing test file (the baseline already contains 2 pre-existing `test_file.py` failures from unrelated uncommitted work; those are not this plan's responsibility).
+Run: `uv run pytest unittest/ -q 2>&1 | tail -5` (takes ~7–8 min, live-network tests included)
+Expected: compare against the baseline captured in Task 1 Step 1 — `test_sanitize_page.py` fully green, and no NEW failures anywhere versus that baseline. Pre-existing failures (mostly live-network crawler tests) are not this plan's responsibility.
 
 - [ ] **Step 2: Manual verification on a real page (needs network/Clash)**
 
 ```bash
-uv run python sanitize_page.py "https://www.javbus.com/ABP-647" --xpath "//div[@class='container']" "//h3/text()" "//a[@class='bigImage']/img/@src"
+uv run python sanitize_page.py "https://www.javbus.com/ABP-647" --xpath "//div[@class='container']" --xpath "//h3/text()" --xpath "//a[@class='bigImage']/img/@src"
 ```
 Expected:
 - `[OK] ... -> skeleton/javbus.com_<ts>.html (骨架 N KB, 原文 M KB)` with N ≪ M
@@ -716,8 +716,9 @@ git commit -m "fix: adjustments from real-page verification"
 
 ## Verification checklist (definition of done)
 
-- [ ] `uv run pytest unittest/ -v` fully green
+- [ ] `uv run pytest unittest/test_sanitize_page.py -v` fully green (21 passed)
+- [ ] Full suite shows no new failures vs. the Task 1 Step 1 recorded baseline
 - [ ] Real or saved page → skeleton file: no original text/URL/attr values survive, structure intact, provenance header present
 - [ ] Whitelist labels from crawler sources survive verbatim
-- [ ] `--xpath` reports hits against the skeleton
+- [ ] `--xpath` reports hits against the skeleton (flag repeated per expression)
 - [ ] No commits touched any pre-existing file
