@@ -159,3 +159,66 @@ def test_build_labels_merges_crawlers_base_and_cli(tmp_path):
 def test_build_labels_missing_dir_falls_back_to_base(tmp_path):
     labels = sp.build_labels(tmp_path / 'nope', ())
     assert labels == sp.BASE_LABELS
+
+
+def test_load_input_local_file(tmp_path):
+    f = tmp_path / 'page.html'
+    f.write_text('<html><body>hi</body></html>', encoding='utf-8')
+    html, provenance = sp.load_input(str(f))
+    assert 'hi' in html
+    assert provenance.endswith('page.html')
+
+
+def test_load_input_url_uses_proxy(monkeypatch):
+    class FakeResp:
+        text = '<html>net</html>'
+        apparent_encoding = 'utf-8'
+        def raise_for_status(self):
+            pass
+    captured = {}
+
+    def fake_get(url, headers=None, proxies=None, timeout=None, verify=False):
+        captured['proxies'] = proxies
+        captured['url'] = url
+        return FakeResp()
+
+    monkeypatch.setattr(sp.requests, 'get', fake_get)
+    html, provenance = sp.load_input('https://example.com/x', proxy='http://127.0.0.1:7897')
+    assert html == '<html>net</html>'
+    assert provenance == 'https://example.com/x'
+    assert captured['url'] == 'https://example.com/x'
+    assert captured['proxies'] == {'http': 'http://127.0.0.1:7897',
+                                   'https': 'http://127.0.0.1:7897'}
+
+
+def test_classify_error_common_cases():
+    assert '代理不可用' in sp.classify_error(Exception('ProxyError: boom'))
+    assert '连接超时' in sp.classify_error(Exception('ConnectTimeout: t'))
+    assert '被重置' in sp.classify_error(Exception('Connection aborted'))
+
+
+def test_default_output_naming():
+    p = sp.default_output('https://www.javbus.com/ABP-647')
+    assert p.parent == Path('skeleton')
+    assert p.name.startswith('javbus.com_') and p.suffix == '.html'
+    p2 = sp.default_output('my saved page.html')
+    assert p2.name.startswith('my_saved_page_')   # stem 'my saved page' 空格归一化为下划线
+
+
+def test_build_labels_tolerates_unreadable_and_nonutf8_files(tmp_path):
+    web = tmp_path / 'web'
+    web.mkdir()
+    (web / 'fake.py').mkdir()                      # 目录名叫 .py:read_text 抛 OSError
+    (web / 'gbk.py').write_bytes(                  # GBK 字节:UTF-8 解码抛 UnicodeDecodeError
+        b'# \xd6\xd0\xce\xc4 comment\nel = tree.xpath("//span[text()=\'x\']")\n')
+    labels = sp.build_labels(web)                  # 不应抛异常
+    assert '識別碼:' in labels                     # 兜底清单仍在
+
+
+def test_build_labels_extracts_double_quoted_literals(tmp_path):
+    web = tmp_path / 'web'
+    web.mkdir()
+    (web / 'dq.py').write_text(
+        'el = tree.xpath(\'//span[text()="double:"]\')\n', encoding='utf-8')
+    labels = sp.build_labels(web)
+    assert 'double:' in labels

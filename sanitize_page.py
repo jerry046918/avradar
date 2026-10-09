@@ -46,11 +46,48 @@ def build_labels(web_dir: Path, extra=()) -> set:
         for py in web_dir.glob('*.py'):
             try:
                 src = py.read_text(encoding='utf-8')
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 continue
             for m in TEXT_LITERAL_RE.finditer(src):
                 labels.add(m.group(2).strip())
     return labels
+
+
+def classify_error(exc: Exception) -> str:
+    """把网络/文件异常归类成简短中文结论(风格同 diagnose_all_sites.py)"""
+    msg = str(exc)
+    if 'ProxyError' in msg:
+        return '代理不可用'
+    if 'ConnectTimeout' in msg or 'timed out' in msg:
+        return '连接超时'
+    if 'SSLEOFError' in msg or 'UNEXPECTED_EOF' in msg:
+        return 'SSL掐断'
+    if 'ConnectionResetError' in msg or 'Connection aborted' in msg:
+        return '被重置'
+    if 'getaddrinfo' in msg:
+        return 'DNS失败'
+    return f'{type(exc).__name__}: {msg[:80]}'
+
+
+def load_input(source: str, proxy=None):
+    """返回 (html文本, 溯源描述);URL 用 requests 抓取,否则按本地文件读"""
+    if re.match(r'^https?://', source):
+        proxies = {'http': proxy, 'https': proxy} if proxy else None
+        resp = requests.get(source, headers={'User-Agent': UA}, proxies=proxies,
+                            timeout=20, verify=False)
+        resp.raise_for_status()
+        resp.encoding = resp.apparent_encoding or 'utf-8'
+        return resp.text, source
+    path = Path(source)
+    return path.read_text(encoding='utf-8', errors='replace'), str(path.resolve())
+
+
+def default_output(source: str) -> Path:
+    """URL 取 host(去 www.),本地文件取去扩展名文件名;非法字符转下划线"""
+    ts = datetime.now().strftime('%Y%m%d-%H%M%S')
+    m = re.match(r'^https?://([^/]+)', source)
+    stem = m.group(1).removeprefix('www.') if m else Path(source).stem
+    return Path('skeleton') / f'{re.sub(r"[^\w.-]", "_", stem)}_{ts}.html'
 
 
 def _ph(kind: str, text: str) -> str:
