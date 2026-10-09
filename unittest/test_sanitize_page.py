@@ -123,3 +123,23 @@ def test_comment_tail_text_preserved_as_placeholder():
     out = sp.sanitize_html('<p>text<!-- c -->more</p>', set(), 't')
     assert 'textmore' not in out
     assert '⟨text:8⟩' in out
+
+
+def test_srcset_junk_tokens_placeholderized():
+    html = ('<img srcset="/a.jpg 1x, '
+            'https://cdn.example.com/c/cover.jpg SECRET DATA"/>')
+    out = sp.sanitize_html(html, set(), 't')
+    assert 'SECRET' not in out and 'DATA' not in out
+    assert '1x' in out                      # 合法描述符保留
+
+
+def test_url_userinfo_stripped():
+    out = sp.sanitize_html('<a href="https://user:secret@host.com/a/b.jpg">x</a>',
+                           set(), 't')
+    assert 'user:secret' not in out and 'secret' not in out
+    assert 'https://host.com/a/⟨seg⟩' in out
+
+
+def test_malformed_url_does_not_crash():
+    out = sp.sanitize_html('<a href="http://[::1/x">x</a>', set(), 't')
+    assert '[::1/x' not in out              # 无泄露

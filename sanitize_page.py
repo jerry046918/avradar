@@ -50,7 +50,10 @@ def _sanitize_text(text, labels, code_kind=None):
 def sanitize_url(value: str) -> str:
     """保留 协议+域名+路径结构;最后一段路径与查询值脱敏"""
     value = value.strip()
-    parts = urlsplit(value)
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return _ph('text', value)
     looks_like_url = bool(parts.scheme or parts.netloc) or value.startswith('/')
     if not looks_like_url:
         return _ph('text', value)
@@ -60,17 +63,22 @@ def sanitize_url(value: str) -> str:
             segs[i] = '⟨seg⟩'
             break
     query = '&'.join(f'{k}=⟨qp⟩' for k, _ in parse_qsl(parts.query, keep_blank_values=True))
-    return urlunsplit((parts.scheme, parts.netloc, '/'.join(segs), query, ''))
+    netloc = parts.netloc.rsplit('@', 1)[-1]    # 去掉 userinfo(凭据形内容)
+    return urlunsplit((parts.scheme, netloc, '/'.join(segs), query, ''))
+
+
+SRCSET_DESCRIPTOR_RE = re.compile(r'^\d*\.?\d+[xwh]$', re.IGNORECASE)
 
 
 def sanitize_srcset(value: str) -> str:
-    """srcset 含多个逗号分隔的 URL+描述符,逐项脱敏"""
+    """srcset 含多个逗号分隔的 URL+描述符,逐项脱敏;非描述符的杂项 token 也占位化"""
     entries = []
     for entry in value.split(','):
         bits = entry.strip().split()
         if not bits:
             continue
-        entries.append(' '.join([sanitize_url(bits[0])] + bits[1:]))
+        desc = [t if SRCSET_DESCRIPTOR_RE.match(t) else _ph('text', t) for t in bits[1:]]
+        entries.append(' '.join([sanitize_url(bits[0])] + desc))
     return ', '.join(entries)
 
 
@@ -117,7 +125,7 @@ def sanitize_html(html: str, labels, source: str) -> str:
     sanitize_tree(root, labels)
     body = etree.tostring(root, encoding='unicode', pretty_print=True, method='html')
     # libxml2 会对 href/src 等 URL 属性做百分号编码,把占位符尖括号编码成 %E2%9F%A8/%E2%9F%A9,还原之
-    body = re.sub(r'%E2%9F%A8', '⟨', body, flags=re.IGNORECASE)
-    body = re.sub(r'%E2%9F%A9', '⟩', body, flags=re.IGNORECASE)
+    body = re.sub(r'%E2%9F%A8', '⟨', body)
+    body = re.sub(r'%E2%9F%A9', '⟩', body)
     stamp = datetime.now().isoformat(timespec='seconds')
     return f'<!-- sanitized: {source} | {stamp} | rules v1 -->\n{body}'
