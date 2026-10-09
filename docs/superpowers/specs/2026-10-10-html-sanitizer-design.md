@@ -34,14 +34,14 @@ blocks.
 | Input | URL (fetched via `requests`, proxy `127.0.0.1:7897` by default, `--proxy`/`--no-proxy` to override) OR local file path | URL path for reachable sites; saved-file path covers login/CF/JS-rendered sites |
 | Text handling | Whitelist of exact-match label texts kept verbatim; everything else → `⟨text:N⟩` (N = char length) | Preserves developability of `text()=` xpaths; length keeps layout information |
 | Label whitelist seed | Auto-extracted at runtime by grepping `text()='...'` literals from `avradar/web/*.py`, merged with a built-in base list and CLI `--label` additions; grep failure degrades to base list silently | Single source of truth: the crawlers themselves define which labels matter |
-| URL attributes | Keep `scheme + host + path`, replace last path segment with `⟨seg⟩`, keep query param names with placeholder values | URL shape (domains, path depth) is needed for scraper logic; slugs/filenames are content |
+| URL attributes | `href`, `src`, `srcset`, `action`, `poster`, and `data-*` names ending in `-src`/`-url`/`-original`/`-bg`: keep `scheme + host + path`, replace last path segment with `⟨seg⟩`, keep query param names with values replaced by `⟨qp⟩` | URL shape (domains, path depth) is needed for scraper logic; slugs/filenames are content. Lazy-load `data-src` etc. carry image URLs whose shape matters for cover scraping, so they follow the URL rule, not the data-* text rule |
 | Structural attributes | `class`, `id`, `name`, `for`, `type`, `rel`, `role` kept verbatim | xpath depends on them |
-| Content attributes | `alt`, `title`, `style`, `content`, `value`, `data-*` values → `⟨text:N⟩` | Values carry page data, names stay structural |
+| Content attributes | `alt`, `title`, `style`, `content`, `value`, and all other `data-*` values → `⟨text:N⟩` | Values carry page data, names stay structural |
 | `<script>`/`<style>` | Element node kept, inner content replaced by `⟨js:N⟩` / `⟨css:N⟩` | Structure intact (per user requirement); bulk neutralized |
 | HTML comments | Removed | Can carry sensitive text, never structural |
 | Whitespace-only text nodes | Normalized to a single space | Preserves inline spacing semantics |
 | Node deletion/collapsing | None — every element node preserved | User requirement: complete sanitized HTML, structure lossless |
-| Output | Single UTF-8 file `skeleton/<host>_<timestamp>.html`, pretty-printed after sanitization, `--output` to override; first line is provenance comment `<!-- sanitized: URL | date | v1 -->` | File stays on disk for the LLM to read in chunks (Claude Code Read tool); pretty-print is safe because text is already placeholder-ized |
+| Output | Single UTF-8 file, default name: `skeleton/<host>_<timestamp>.html` for URL inputs (host without `www.`), `skeleton/<file-stem>_<timestamp>.html` for local-file inputs (input filename without extension); pretty-printed after sanitization, `--output` to override; first line is provenance comment `<!-- sanitized: URL | date | v1 -->` | File stays on disk for the LLM to read in chunks (Claude Code Read tool); pretty-print is safe because text is already placeholder-ized |
 | Bonus flag | `--xpath EXPR` (repeatable): evaluate given xpaths against the sanitized tree, print match counts + brief match summary | Directly answers "which of my xpaths still hit" during debugging |
 
 ## Sanitization Rules (normative)
@@ -90,7 +90,7 @@ fixtures (no network):
 
 - whitelist label kept verbatim; non-whitelist text → `⟨text:N⟩` with correct N
 - tail text sanitized (javbus reads dates from `.tail`)
-- URL attribute: scheme/host/path kept, last segment `⟨seg⟩`, query param names kept
+- URL attribute: scheme/host/path kept, last segment `⟨seg⟩`, query param names kept with values as `⟨qp⟩`; URL-valued `data-*` (e.g. `data-src`) follows URL rule, other `data-*` values follow text rule
 - structural attributes kept; content attributes placeholder-ized
 - script/style element kept with `⟨js:N⟩` / `⟨css:N⟩`
 - comments removed; whitespace-only text normalized
