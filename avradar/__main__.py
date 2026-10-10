@@ -144,7 +144,9 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         th.start()
         thread_pool.append(th)
     # 等待所有线程结束
-    timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
+    # 单个爬虫的parse_data通常包含多个网络请求且每个请求都会重试，若仅按retry*timeout计算总等待
+    # 时间，会过早丢弃尚在重试的爬虫（尤其在网络不稳定时），导致本可成功的数据源被放弃
+    timeout = Cfg().network.retry * (Cfg().network.timeout.total_seconds() * 4 + 10)
     for th in thread_pool:
         th: threading.Thread
         th.join(timeout=timeout)
@@ -163,8 +165,6 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     all_info = {k:v for k,v in all_info.items() if hasattr(v, 'success')}
     for info in all_info.values():
         del info.success
-    # 删除all_info中键名中的'web.'
-    all_info = {k[4:]:v for k,v in all_info.items()}
     return all_info
 
 
