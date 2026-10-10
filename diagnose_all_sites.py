@@ -23,11 +23,9 @@ SITES = [
     ('fc2',    'fc2',      'https://adult.contents.fc2.com/'),
     ('fc2',    'fc2ppvdb', 'https://fc2ppvdb.com/'),
     ('fc2',    'javmenu',  'https://mrzyx.xyz/'),
-    ('fc2',    'njav',     'https://njav.tv/ja'),
     ('cid',    'fanza',    'https://www.dmm.co.jp/'),
     ('getchu', 'dl_getchu','https://dl.getchu.com/'),
     ('gyutto', 'gyutto',   'http://gyutto.com/'),
-    ('iv',     'arzon',    'https://www.arzon.jp/'),
 ]
 
 def test(args):

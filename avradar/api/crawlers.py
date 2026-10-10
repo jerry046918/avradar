@@ -15,12 +15,10 @@ router = APIRouter()
 # cookie_type: none=不需要cookie, builtin=内置固定cookie, auto=自动获取, login=需要登录
 CRAWLER_INFO = {
     "airav": {"name": "Airav", "url": "https://airav.io", "use_scraper": False, "cookie_type": "none"},
-    "avsox": {"name": "AVSox", "url": "https://avsox.monster", "use_scraper": False, "cookie_type": "none"},
     "avwiki": {"name": "AVWiki", "url": "https://avwiki.net", "use_scraper": False, "cookie_type": "none"},
     "dl_getchu": {"name": "DL Getchu", "url": "https://dl.getchu.com", "use_scraper": False, "cookie_type": "none"},
     "fanza": {"name": "Fanza", "url": "https://www.dmm.co.jp", "use_scraper": False, "cookie_type": "builtin", "cookie_note": "内置年龄验证"},
     "fc2": {"name": "FC2", "url": "https://adult.contents.fc2.com", "use_scraper": False, "cookie_type": "none"},
-    "fc2fan": {"name": "FC2Fan", "url": "https://fc2fan.net", "use_scraper": False, "cookie_type": "none"},
     "fc2ppvdb": {"name": "FC2PPVDB", "url": "https://fc2ppvdb.com", "use_scraper": False, "cookie_type": "none"},
     "gyutto": {"name": "Gyutto", "url": "https://www.gyutto.com", "use_scraper": False, "cookie_type": "none"},
     "jav321": {"name": "JAV321", "url": "https://www.jav321.com", "use_scraper": False, "cookie_type": "none"},
@@ -29,10 +27,7 @@ CRAWLER_INFO = {
     "javlib": {"name": "JavLib", "url": "https://www.javlibrary.com", "use_scraper": False, "cookie_type": "none"},
     "javmenu": {"name": "JavMenu", "url": "https://javmenu.com", "use_scraper": False, "cookie_type": "none"},
     "mgstage": {"name": "MGStage", "url": "https://www.mgstage.com", "use_scraper": False, "cookie_type": "builtin", "cookie_note": "内置年龄验证"},
-    "njav": {"name": "NJAV", "url": "https://njav.tv", "use_scraper": False, "cookie_type": "none"},
     "prestige": {"name": "Prestige", "url": "https://www.prestige-av.com", "use_scraper": False, "cookie_type": "builtin", "cookie_note": "内置年龄验证"},
-    "arzon": {"name": "Arzon", "url": "https://www.arzon.jp", "use_scraper": False, "cookie_type": "auto", "cookie_note": "自动获取"},
-    "arzon_iv": {"name": "Arzon IV", "url": "https://www.arzon.jp", "use_scraper": False, "cookie_type": "auto", "cookie_note": "自动获取"},
 }
 
 

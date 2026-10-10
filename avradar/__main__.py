@@ -65,10 +65,6 @@ def import_crawlers():
         valid_mods = []
         for name in mods:
             try:
-                # 导入fc2fan抓取器的前提: 配置了fc2fan的本地路径
-                # if name == 'fc2fan' and (not os.path.isdir(Cfg().Crawler.fc2fan_local_path)):
-                #     logger.debug('由于未配置有效的fc2fan路径，已跳过该抓取器')
-                #     continue
                 # CrawlerID 继承自 str，可以直接拼接
                 import_name = 'avradar.web.' + name
                 __import__(import_name)

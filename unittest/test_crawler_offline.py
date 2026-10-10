@@ -6,31 +6,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 import pytest
 
 from avradar.datatype import MovieInfo
-from avradar.web.exceptions import SiteBlocked, MovieNotFoundError
-
-
-def test_avsox_search_url_format():
-    """avsox的搜索URL必须在域名后包含路径分隔符，避免拼接出类似'javbus.comtw'的无效域名"""
-    import avradar.web.avsox as avsox
-    captured = {}
-
-    def fake_get_html(url):
-        captured['url'] = url
-        raise MovieNotFoundError('avsox', 'TEST-001')  # 不需要真实解析页面
-
-    original = avsox.get_html
-    avsox.get_html = fake_get_html
-    try:
-        with pytest.raises(MovieNotFoundError):
-            avsox.parse_data(MovieInfo('TEST-001'))
-    finally:
-        avsox.get_html = original
-    assert captured['url'].count('://') == 1
-    # 域名和tw之间必须有'/'
-    from urllib.parse import urlsplit
-    netloc = urlsplit(captured['url']).netloc
-    assert netloc and 'tw' not in netloc, f"URL拼接错误: {captured['url']}"
-    assert captured['url'].rstrip('/').endswith('/tw/search/TEST-001') or '/tw/search/TEST-001' in captured['url']
+from avradar.web.exceptions import SiteBlocked
 
 
 class _StubResponse:

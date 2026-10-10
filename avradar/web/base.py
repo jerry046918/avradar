@@ -1,8 +1,6 @@
 """网络请求的统一接口"""
 import os
 import sys
-import time
-import shutil
 import logging
 import requests
 import contextlib
@@ -217,8 +215,6 @@ def is_connectable(url, timeout=3):
 
 
 def urlretrieve(url, filename=None, reporthook=None, headers=None):
-    if "arzon" in url:
-        headers["Referer"] = "https://www.arzon.jp/"
     """使用requests实现urlretrieve"""
     # https://blog.csdn.net/qq_38282706/article/details/80253447
     with contextlib.closing(requests.get(url, headers=headers,
@@ -243,14 +239,6 @@ def urlretrieve(url, filename=None, reporthook=None, headers=None):
 
 def download(url, output_path, desc=None):
     """下载指定url的资源"""
-    # 支持“下载”本地资源，以供fc2fan的本地镜像所使用
-    if not url.startswith('http'):
-        start_time = time.time()
-        shutil.copyfile(url, output_path)
-        filesize = os.path.getsize(url)
-        elapsed = time.time() - start_time
-        info = {'total': filesize, 'elapsed': elapsed, 'rate': filesize/elapsed}
-        return info
     if not desc:
         desc = url.split('/')[-1]
     referrer = headers.copy()

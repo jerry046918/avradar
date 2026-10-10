@@ -223,7 +223,6 @@ crawler:
     - actress
   hardworking: false
   respect_site_avid: true
-  fc2fan_local_path: null
   sleep_after_scraping: 0s
   use_javdb_cover: "fallback"
   normalize_actress_name: false

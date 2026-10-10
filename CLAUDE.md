@@ -90,11 +90,12 @@ Each crawler module follows a consistent pattern:
 - Raise `MovieNotFoundError` if page structure is unexpected or movie not found
 - Use `.get()` method with defaults for optional dictionary access
 
-Cookie requirements by crawler:
-- **No cookie needed**: airav, avsox, avwiki, dl_getchu, fc2, fc2fan, fc2ppvdb, gyutto, jav321, javbus, javlib, javmenu, njav
+Cookie requirements by crawler (2026-10 verified; dead crawlers removed):
+- **No cookie needed**: jav321, airav, avwiki, dl_getchu, fc2, fc2ppvdb, gyutto, javbus, javlib, javmenu
 - **Built-in age verification**: fanza, mgstage, prestige (handled automatically)
-- **Auto-acquired**: arzon, arzon_iv
-- **Login required**: javdb (reads from browser cookies via `avradar/chromium.py`)
+- **Login required**: javdb (browser cookies via `avradar/chromium.py`, or config-file cookie)
+
+Removed dead crawlers (2026-10): avsox, arzon, arzon_iv, fc2fan, njav.
 
 ### ID Extraction (`avradar/avid.py`)
 - `get_id()`: Extracts DVD ID from filename using regex patterns

@@ -1,5 +1,4 @@
 crawler:
-  fc2fan_local_path: null
   hardworking: false
   normalize_actress_name: false
   required_keys:
@@ -21,7 +20,6 @@ crawler:
     - airav
     - javbus
     - avwiki
-    - avsox
     - mgstage
     - prestige
     - javdb

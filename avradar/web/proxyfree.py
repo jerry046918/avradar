@@ -2,7 +2,7 @@
 import re
 import sys
 
-from avradar.web.base import is_connectable, get_html, get_resp_text, request_get
+from avradar.web.base import is_connectable, get_html
 
 
 def get_proxy_free_url(site_name: str, prefer_url=None) -> str:
@@ -37,19 +37,6 @@ def _choose_one(urls) -> str:
     return ''
 
 
-def _get_avsox_urls() -> list:
-    html = get_html('https://tellme.pw/avsox')
-    urls = html.xpath('//h4/strong/a/@href')
-    return urls
-
-
-def _get_javbus_urls() -> list:
-    html = get_html('https://www.javbus.one/')
-    text = html.text_content()
-    urls = re.findall(r'防屏蔽地址：(https://(?:[\d\w][-\d\w]{1,61}[\d\w]\.){1,2}[a-z]{2,})', text, re.I | re.A)
-    return urls
-
-
 def _get_javlib_urls() -> list:
     html = get_html('https://github.com/javlibcom')
     text = html.xpath("//div[@class='p-note user-profile-bio mb-3 js-user-profile-bio f4']")[0].text_content()
@@ -59,17 +46,5 @@ def _get_javlib_urls() -> list:
         return [domain]
 
 
-def _get_javdb_urls() -> list:
-    html = get_html('https://jav524.app')
-    js_links = html.xpath("//script[@src]/@src")
-    for link in js_links:
-        if '/js/index' in link:
-            text = get_resp_text(request_get(link))
-            match = re.search(r'\$officialUrl\s*=\s*"(https://(?:[\d\w][-\d\w]{1,61}[\d\w]\.){1,2}[a-z]{2,})"', text, flags=re.I | re.A)
-            if match:
-                return [match.group(1)]
-
-
 if __name__ == "__main__":
-    print('javdb:\t', _get_javdb_urls())
     print('javlib:\t', _get_javlib_urls())

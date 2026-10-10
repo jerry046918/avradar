@@ -11,7 +11,6 @@ pytestmark = pytest.mark.online
 
 def test_get_url():
     assert get_proxy_free_url('javlib') != ''
-    assert get_proxy_free_url('javdb') != ''
 
 
 def test_get_url_with_prefer():

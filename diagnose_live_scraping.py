@@ -24,8 +24,8 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() not in ('utf-8', 'utf8'):
 
 from avradar.datatype import MovieInfo
 
-CRAWLERS = ['jav321', 'airav', 'javbus', 'avwiki', 'avsox', 'mgstage', 'prestige',
-            'javdb', 'javlib', 'fanza', 'arzon', 'arzon_iv']
+CRAWLERS = ['jav321', 'airav', 'javbus', 'avwiki', 'mgstage', 'prestige',
+            'javdb', 'javlib', 'fanza']
 DEFAULT_IDS = ['SNOS-377', 'MIDA-746']
 
 if '--only' in sys.argv:                      # --only a,b,c 只跑指定爬虫
