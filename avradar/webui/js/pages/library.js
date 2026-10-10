@@ -501,10 +501,15 @@ function logRow(log) {
         role: 'button',
         tabindex: '0',
         'aria-expanded': String(expanded),
-        onClick: () => toggleHistRow(id),
+        // 详情面板是行的子节点：在其中点击/选中文本不得触发行折叠（质量评审 Issue 1）
+        onClick: e => {
+            if (e.target.closest('.lib-hist-detail')) return;
+            toggleHistRow(id);
+        },
         onKeydown: e => {
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();   // 空格不触发页面滚动
+                if (e.target.closest('.lib-hist-detail')) return;
                 toggleHistRow(id);
             }
         },
@@ -828,6 +833,6 @@ function fmtDuration(start, end) {
     if (sec < 0) return null;
     if (sec < 60) return `${sec.toFixed(1)} 秒`;
     const m = Math.floor(sec / 60);
-    if (m < 60) return `${m} 分 ${Math.round(sec % 60)} 秒`;
+    if (m < 60) return `${m} 分 ${Math.floor(sec % 60)} 秒`;   // floor：round 会出现"60 秒"
     return `${Math.floor(m / 60)} 时 ${m % 60} 分`;
 }
