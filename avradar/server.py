@@ -28,7 +28,7 @@ tracker = get_tracker()
 def scheduled_scan_callback(include_failed: bool = True, failed_records: list = None):
     """定时扫描回调函数"""
     import os
-    from avradar.file import scan_movies
+    from avradar.scanner import scan_movies
     from avradar.datatype import Movie
 
     scheduler = get_scheduler()

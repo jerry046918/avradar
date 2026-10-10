@@ -39,7 +39,9 @@ logger = logging.getLogger('main')
 
 from avradar.utils.misc import resource_path
 from avradar.nfo import write_nfo
-from avradar.file import *
+from avradar.scanner import scan_movies
+from avradar.core.naming import replace_illegal_chars, truncate_name, get_remaining_path_len
+from avradar.utils.fs import get_fmt_size
 from avradar.func import *
 from avradar.utils.images import valid_pic, get_pic_size, add_label_to_poster, LabelPostion
 from avradar.utils.strings import remove_trail_actor_in_title, split_by_punc
