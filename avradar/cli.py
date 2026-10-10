@@ -271,6 +271,7 @@ def error_exit(success, err_info):
 
 
 def entry():
+    setup_cli_output()
     try:
         Cfg()
     except ValidationError as e:
