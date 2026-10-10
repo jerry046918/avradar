@@ -9,6 +9,7 @@ from PIL import Image
 from pydantic import ValidationError
 from pydantic_extra_types.pendulum_dt import Duration
 import requests
+import queue
 import threading
 from typing import Dict, List
 
@@ -507,21 +508,47 @@ class CallbackProgress:
     """WebUI(进度回调)适配器；事件名与 payload 契约与前端 webui/js/app.js 保持一致"""
     def __init__(self, progress_callback):
         self.cb = progress_callback
+        self._queue = queue.Queue()
+        self._closed = threading.Event()
+        self._is_coro = asyncio.iscoroutinefunction(progress_callback)
+        # 转发线程在 __init__ 里即刻启动（懒启动在爬虫线程并发触发时存在双建竞态）
+        self._fwd_thread = threading.Thread(target=self._forward, daemon=True)
+        self._fwd_thread.start()
+
+    def _forward(self):
+        """单线程单事件循环串行跑协程回调，替代原先每次调用新建 event loop 的写法
+        （跨 loop 并发会破坏 tracker 的 asyncio.Lock）。
+        循环只认 None 哨兵退出：close() 先入队哨兵再置位，保证哨兵之前的事件全被排干"""
+        loop = asyncio.new_event_loop()
+        self._fwd_loop = loop
+        try:
+            while True:
+                data = self._queue.get()
+                if data is None:
+                    break
+                try:
+                    loop.run_until_complete(self.cb(data))
+                except Exception as e:
+                    logger.debug(f"进度回调失败: {e}")
+        finally:
+            loop.close()
 
     def _send(self, data):
         if not self.cb:
             return
-        try:
-            result = self.cb(data)
-            # WebUI 传入协程回调，定时任务传入同步回调，两者都要支持
-            if asyncio.iscoroutine(result):
-                loop = asyncio.new_event_loop()
-                try:
-                    loop.run_until_complete(result)
-                finally:
-                    loop.close()
-        except Exception as e:
-            logger.debug(f"进度回调失败: {e}")
+        if self._is_coro:
+            self._queue.put(data)          # 协程回调一律入队，由转发线程串行执行
+        else:
+            try:                            # 同步回调（定时任务路径）就地调用，语义不变
+                self.cb(data)
+            except Exception as e:
+                logger.debug(f"进度回调失败: {e}")
+
+    def close(self):
+        """停转发线程并等队列排干（测试与 end_batch 调用）"""
+        self._closed.set()
+        self._queue.put(None)
+        self._fwd_thread.join(timeout=5)
 
     def begin_batch(self, movies):
         pass
@@ -557,8 +584,11 @@ class CallbackProgress:
     def stopped(self):
         self._send({"type": "task_stopped", "message": "任务已被用户停止"})
 
+    def crawler_done(self, name, status, detail=''):
+        self._send({'type': 'crawler_done', 'name': name, 'status': status, 'detail': detail})
+
     def end_batch(self):
-        pass
+        self.close()   # 每轮刮削新建的 CallbackProgress 由此回收转发线程，避免 WebUI 长进程线程累积
 
 
 def _scrape_movies(all_movies, hook, stop_flag=None):
