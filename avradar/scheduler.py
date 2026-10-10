@@ -104,7 +104,8 @@ class ExecutionLogManager:
                 return log
         return None
 
-    def complete_log(self, log_id: str, status: str, processed_count: int = 0,
+    def complete_log(self, log_id: str, status: str, scanned_count: int = 0,
+                     processed_count: int = 0,
                      success_count: int = 0, failed_count: int = 0, skipped_count: int = 0,
                      error_message: str = "", details: List = None):
         """完成执行日志"""
@@ -112,6 +113,7 @@ class ExecutionLogManager:
             log_id,
             end_time=datetime.now().isoformat(),
             status=status,
+            scanned_count=scanned_count,
             processed_count=processed_count,
             success_count=success_count,
             failed_count=failed_count,

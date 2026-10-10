@@ -24,7 +24,8 @@ services:
       - AVRADAR_WEBUI__PORT=8080
       # 访问令牌：留空/注释 = 无鉴权（仅本机/可信内网）；建议 NAS 上设置
       # - AVRADAR_WEBUI__TOKEN=change-me
-      # - AVRADAR_NETWORK__PROXY_SERVER=http://host.docker.internal:7890
+      # 宿主机 Clash 需开启"允许局域网连接"(Allow LAN)，端口按实际监听改
+      - AVRADAR_NETWORK__PROXY_SERVER=http://host.docker.internal:7897
     restart: unless-stopped
     logging:
       driver: "json-file"

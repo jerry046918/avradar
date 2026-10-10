@@ -10,7 +10,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock ./
 # wheel 构建需要源码目录（[tool.hatch.build.targets.wheel] packages=["avradar"]）
 COPY avradar/ ./avradar/
-RUN uv pip install --system --no-cache -i https://pypi.tuna.tsinghua.edu.cn/simple .
+RUN uv pip install --system --no-cache -i https://mirrors.aliyun.com/pypi/simple .
 
 # ============ Stage 2: runtime ============
 FROM python:3.12-slim
