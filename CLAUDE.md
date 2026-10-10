@@ -35,23 +35,29 @@ uv run pytest unittest/test_file.py
 uv run pytest unittest/test_func.py
 ```
 
-## Docker Deployment
+## Docker Release Pipeline (tar distribution, no registry)
+
+The NAS cannot pull from registries reliably, so releases ship as tar files over the LAN. One command does build → smoke test → export:
 
 ```bash
-# Build and start container
-docker compose up -d
+bash tools/release_image.sh              # build (latest + version tags) → smoke container
+                                          # (health/HTML/token-auth/version checks) → docker save
+                                          # → dist/avradar-webui-<ver>.tar + .sha256
+SMOKE_PORT=18081 bash tools/release_image.sh   # override smoke port if occupied
+```
 
-# Rebuild after code changes
-docker compose build --no-cache && docker compose up -d
+The script prints the NAS-side steps (`docker load`, volume/ownership setup, compose env incl. `AVRADAR_WEBUI__HOST=0.0.0.0` and `AVRADAR_WEBUI__TOKEN`).
 
-# View logs
+Local development container:
+
+```bash
+docker compose up -d                     # build & start (WebUI at http://localhost:8080)
+docker compose build --no-cache && docker compose up -d   # rebuild after code changes
 docker logs avradar-webui -f
-
-# Stop container
 docker compose down
 ```
 
-Access WebUI at `http://localhost:8080`
+Notes: the image runs as non-root (build args `UID`/`GID`, default 1000; override with compose `user:`); version is injected via `--build-arg AVRADAR_VERSION` (`SETUPTOOLS_SCM_PRETEND_VERSION`); `/health` is the healthcheck endpoint (auth-exempt).
 
 ## Architecture
 

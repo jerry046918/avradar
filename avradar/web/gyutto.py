@@ -47,6 +47,10 @@ def parse_data(movie: MovieInfo):
     html = resp2html(r, base_encode)
     container = html.xpath("//dl[@class='BasicInfo clearfix']")
 
+    # 页面布局变化导致 dl 行缺失时保持可用默认值，避免 UnboundLocalError
+    producer = None
+    genre = None
+    publish_date = None
     for row in container:
         key = row.xpath(".//dt/text()")
         if key[0] == "サークル":

@@ -3,26 +3,27 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        AVRADAR_VERSION: ${AVRADAR_VERSION:-dev}
     image: avradar-webui:latest
     container_name: avradar-webui
+    # NAS 上共享目录属主非 1000 时，取消注释并改成对应 uid:gid（无需重建镜像）
+    # user: "1026:100"
     ports:
       - "8080:8080"
     volumes:
-      # 媒体目录 - 用户可在WebUI中选择任意子文件夹作为输入/输出目录
       - ./media:/app/media
-      # 配置目录 - 使用 data 目录存放配置和持久化数据
       - ./data:/app/config
     environment:
       - TZ=Asia/Shanghai
       - AVRADAR_CONFIG=/app/config/config.yml
-      # 数据目录（用于存放历史记录、日志等）
       - AVRADAR_DATA_DIR=/app/config
-      # 媒体根目录
       - AVRADAR_MEDIA_DIR=/app/media
-      # 可通过环境变量覆盖配置
-      # - AVRADAR_WEBUI__HOST=0.0.0.0
-      # - AVRADAR_WEBUI__PORT=8080
-      # 代理设置（如果需要）
+      # 容器部署必须显式监听 0.0.0.0（配置默认值已改为 127.0.0.1）
+      - AVRADAR_WEBUI__HOST=0.0.0.0
+      - AVRADAR_WEBUI__PORT=8080
+      # 访问令牌：留空/注释 = 无鉴权（仅本机/可信内网）；建议 NAS 上设置
+      # - AVRADAR_WEBUI__TOKEN=change-me
       # - AVRADAR_NETWORK__PROXY_SERVER=http://host.docker.internal:7890
     restart: unless-stopped
     logging:

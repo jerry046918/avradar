@@ -144,3 +144,6 @@ skeleton/
 
 # 开发机个人运行配置（模板见 data/config.yml）
 config.yml
+
+# release_image.sh 产物
+/dist/
