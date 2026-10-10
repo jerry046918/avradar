@@ -1,6 +1,5 @@
 """处理本地图片的相关功能"""
 from enum import Enum
-import os
 import logging
 from PIL import Image, ImageOps
 
@@ -44,7 +43,6 @@ def add_label_to_poster(poster: Image.Image, mark_pic_file: Image.Image, pos: La
         box = (poster.size[0] - mark_img.size[0], poster.size[1] - mark_img.size[1])
     poster.paste(mark_img, box=box, mask=a)
     return poster
-
 
 def get_pic_size(pic_path):
     """获取图片文件的分辨率"""

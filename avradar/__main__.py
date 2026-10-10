@@ -37,11 +37,12 @@ for handler in root_logger.handlers:
 logger = logging.getLogger('main')
 
 
-from avradar.lib import resource_path
+from avradar.utils.misc import resource_path
 from avradar.nfo import write_nfo
 from avradar.file import *
 from avradar.func import *
-from avradar.image import *
+from avradar.utils.images import valid_pic, get_pic_size, add_label_to_poster, LabelPostion
+from avradar.utils.strings import remove_trail_actor_in_title, split_by_punc
 from avradar.datatype import Movie, MovieInfo
 from avradar.web.base import download
 from avradar.web.exceptions import *

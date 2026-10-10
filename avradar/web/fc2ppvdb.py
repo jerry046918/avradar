@@ -5,7 +5,7 @@ from typing import List
 
 from avradar.web.base import get_html
 from avradar.web.exceptions import *
-from avradar.lib import strftime_to_minutes
+from avradar.utils.misc import strftime_to_minutes
 from avradar.datatype import MovieInfo
 
 

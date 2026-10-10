@@ -7,7 +7,7 @@ from pydantic_extra_types.pendulum_dt import Duration
 from pydantic_core import Url
 from pathlib import Path
 
-from avradar.lib import resource_path
+from avradar.utils.misc import resource_path
 
 class Scanner(BaseConfig):
     ignored_id_pattern: List[str]

@@ -7,7 +7,7 @@ import logging
 from functools import cached_property
 
 from avradar.config import Cfg
-from avradar.lib import resource_path, detect_special_attr
+from avradar.utils.misc import resource_path, detect_special_attr
 
 
 logger = logging.getLogger(__name__)

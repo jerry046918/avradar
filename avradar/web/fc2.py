@@ -5,7 +5,7 @@ import logging
 from avradar.web.base import get_html, request_get, resp2html
 from avradar.web.exceptions import *
 from avradar.config import Cfg
-from avradar.lib import strftime_to_minutes
+from avradar.utils.misc import strftime_to_minutes
 from avradar.datatype import MovieInfo
 
 

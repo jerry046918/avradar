@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from avradar.config import Cfg
-from avradar.lib import resource_path
+from avradar.utils.misc import resource_path
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

@@ -11,7 +11,7 @@ __all__ = ['scan_movies', 'get_fmt_size', 'get_remaining_path_len', 'replace_ill
 
 
 from avradar.avid import *
-from avradar.lib import re_escape
+from avradar.utils.strings import re_escape
 from avradar.config import Cfg
 from avradar.datatype import Movie
 

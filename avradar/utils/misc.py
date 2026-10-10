@@ -1,18 +1,11 @@
-"""用来组织不需要依赖任何自定义类型的功能函数"""
+"""不依赖任何自定义类型的杂项纯函数"""
 import os
 import re
 import sys
 from pathlib import Path
 
 
-__all__ = ['re_escape', 'resource_path', 'strftime_to_minutes', 'detect_special_attr']
-
-
-_special_chars_map = {i: '\\' + chr(i) for i in b'()[]{}?*+|^$\\.'}
-def re_escape(s: str) -> str:
-    """用来对字符串进行转义，以将转义后的字符串用于构造正则表达式"""
-    pattern = s.translate(_special_chars_map)
-    return pattern
+__all__ = ['resource_path', 'strftime_to_minutes', 'detect_special_attr']
 
 
 def resource_path(path: str) -> str:
@@ -20,7 +13,7 @@ def resource_path(path: str) -> str:
     if getattr(sys, "frozen", False):
         return path
     else:
-        path_joined = Path(__file__).parent.parent / path
+        path_joined = Path(__file__).parent.parent.parent / path
         return str(path_joined)
 
 
@@ -68,7 +61,3 @@ def detect_special_attr(filepath: str, avid: str = None) -> str:
     # 最终格式化
     result = ''.join(sorted(set(result), reverse=True))
     return result
-
-
-if __name__ == "__main__":
-    print(detect_special_attr('ipx-177cd1.mp4', 'IPX-177'))

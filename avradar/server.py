@@ -17,7 +17,7 @@ from avradar.progress_tracker import get_tracker
 from avradar.scheduler import get_scheduler
 from avradar.api import config, crawlers, tasks, files
 from avradar.api import scheduler as scheduler_api
-from avradar.lib import resource_path
+from avradar.utils.misc import resource_path
 
 logger = logging.getLogger(__name__)
 
