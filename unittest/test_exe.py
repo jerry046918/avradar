@@ -5,6 +5,10 @@ import shutil
 import subprocess
 from glob import glob
 
+import pytest
+
+pytestmark = [pytest.mark.online, pytest.mark.exe]
+
 
 def test_avradar_exe():
     cwd = os.getcwd()

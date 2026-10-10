@@ -53,5 +53,11 @@ fallback-version = "0.0.0"
 [tool.hatch.build.targets.wheel]
 packages = ["avradar"]
 
+[tool.pytest.ini_options]
+markers = [
+    "online: 需要真实网络访问的测试（结构测试/免代理域名解析）",
+    "exe: 需要本地 cx_Freeze 构建产物的端到端测试",
+]
+
 [tool.uv]
 index-url = "https://pypi.tuna.tsinghua.edu.cn/simple/"
