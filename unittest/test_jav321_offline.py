@@ -79,14 +79,14 @@ def test_near_miss_number_is_rejected():
 def test_actress_alias_resolves_parenthesized_variant():
     # 女优名变体(如jav321的"河北彩花（河北彩伽）")应能通过别名表归一
     import json
-    import avradar.__main__ as main_mod
-    original = main_mod.actressAliasMap
+    import avradar.core.alias as alias_mod
+    original = alias_mod.actressAliasMap
     with open(os.path.join(os.path.dirname(__file__), '..', 'data', 'actress_alias.json'),
               encoding='utf-8') as f:
-        main_mod.actressAliasMap = json.load(f)
+        alias_mod.actressAliasMap = json.load(f)
     try:
-        assert main_mod.resolve_alias('河北彩花（河北彩伽）') == '河北彩花'
-        assert main_mod.resolve_alias('河北彩花') == '河北彩花'
-        assert main_mod.resolve_alias('河北彩伽') == '河北彩花'
+        assert alias_mod.resolve_alias('河北彩花（河北彩伽）') == '河北彩花'
+        assert alias_mod.resolve_alias('河北彩花') == '河北彩花'
+        assert alias_mod.resolve_alias('河北彩伽') == '河北彩花'
     finally:
-        main_mod.actressAliasMap = original
+        alias_mod.actressAliasMap = original

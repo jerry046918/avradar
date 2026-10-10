@@ -107,7 +107,7 @@ def scheduled_scan_callback(include_failed: bool = True, failed_records: list = 
             )
 
         # 直接同步执行刮削（定时任务在独立线程中运行）
-        from avradar.__main__ import RunNormalModeWithCallback
+        from avradar.core import run_normal_mode_with_callback
 
         def history_callback(data):
             """回调函数，用于更新历史记录和统计"""
@@ -134,7 +134,7 @@ def scheduled_scan_callback(include_failed: bool = True, failed_records: list = 
                         failed_count += 1
 
         logger.info(f"开始刮削 {len(movies_to_process)} 部影片...")
-        RunNormalModeWithCallback(movies_to_process, progress_callback=history_callback)
+        run_normal_mode_with_callback(movies_to_process, progress_callback=history_callback)
         logger.info(f"定时刮削完成: 成功 {success_count}, 文件已存在 {file_exists_count}, 失败 {failed_count}")
 
         return {
@@ -167,7 +167,7 @@ async def lifespan(app: FastAPI):
 
     # 尝试导入爬虫模块
     try:
-        from avradar.__main__ import import_crawlers, ensure_alias_map_loaded
+        from avradar.core import import_crawlers, ensure_alias_map_loaded
         import_crawlers()
         ensure_alias_map_loaded()  # 启动即预热，尽早暴露别名表文件缺失
     except Exception as e:

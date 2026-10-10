@@ -13,7 +13,7 @@ from hashlib import md5
 __all__ = ['translate', 'translate_movie_info']
 
 
-from avradar.config import BaiduTranslateEngine, BingTranslateEngine, Cfg, ClaudeTranslateEngine, GoogleTranslateEngine, OpenAITranslateEngine, TranslateEngine
+from avradar.config import BaiduTranslateEngine, BingTranslateEngine, Cfg, ClaudeTranslateEngine, OpenAITranslateEngine
 from avradar.datatype import MovieInfo
 from avradar.web.base import read_proxy
 

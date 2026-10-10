@@ -28,7 +28,7 @@ def test_tracker_crawler_done_appends_and_updates():
 def test_callback_progress_threadsafe_forwarding():
     """N 线程并发 _send 协程回调：事件全到、串行执行（转发器单线程单 loop）"""
     import threading, asyncio
-    from avradar.__main__ import CallbackProgress
+    from avradar.core.progress import CallbackProgress
 
     received, loop_ids = [], set()
 
@@ -49,7 +49,7 @@ def test_callback_progress_threadsafe_forwarding():
 
 def test_callback_progress_crawler_done_event():
     import asyncio
-    from avradar.__main__ import CallbackProgress
+    from avradar.core.progress import CallbackProgress
     got = []
     async def cb(data): got.append(data)
     cp = CallbackProgress(cb)
@@ -62,13 +62,13 @@ def test_parallel_crawler_emits_per_crawler_events(monkeypatch):
     """桩爬虫一成一败：事件序列 running→ok / running→failed，失败原因保留"""
     import types
     from types import SimpleNamespace
-    import avradar.__main__ as M
+    import avradar.core.crawler as C
     from avradar.datatype import Movie
 
     ok_mod = types.ModuleType('avradar.web.stub_ok')
     ok_mod.parse_data = lambda info: setattr(info, 'url', 'x')
     bad_mod = types.ModuleType('avradar.web.stub_bad')
-    def boom(info): raise M.SitePermissionError('需要cookie')
+    def boom(info): raise C.SitePermissionError('需要cookie')
     bad_mod.parse_data = boom
     monkeypatch.setitem(sys.modules, 'avradar.web.stub_ok', ok_mod)
     monkeypatch.setitem(sys.modules, 'avradar.web.stub_bad', bad_mod)
@@ -76,11 +76,11 @@ def test_parallel_crawler_emits_per_crawler_events(monkeypatch):
     cfg = SimpleNamespace(
         crawler=SimpleNamespace(selection={'normal': ['stub_ok', 'stub_bad']}),
         network=SimpleNamespace(retry=1, timeout=SimpleNamespace(total_seconds=lambda: 1)))
-    monkeypatch.setattr(M, 'Cfg', lambda: cfg)
+    monkeypatch.setattr(C, 'Cfg', lambda: cfg)
 
     movie = Movie('X-1'); movie.data_src = 'normal'   # task_manager.py 同款构造模式
     events = []
-    M.parallel_crawler(movie, crawler_hook=lambda n, s, d: events.append((n, s, d)))
+    C.parallel_crawler(movie, crawler_hook=lambda n, s, d: events.append((n, s, d)))
     by_name = {}
     for n, s, d in events: by_name.setdefault(n, []).append(s)
     assert by_name['stub_ok'] == ['running', 'ok']
@@ -90,7 +90,7 @@ def test_parallel_crawler_emits_per_crawler_events(monkeypatch):
 
 def test_callback_progress_send_after_close_drops_event():
     """close 后协程回调事件被丢弃：回调不触发，也不滞留在已死转发线程的队列里"""
-    from avradar.__main__ import CallbackProgress
+    from avradar.core.progress import CallbackProgress
     got = []
     async def cb(data): got.append(data)
     cp = CallbackProgress(cb)
@@ -104,7 +104,7 @@ def test_scrape_movies_end_batch_called_when_hook_raises(monkeypatch):
     """循环外异常（hook.movie_complete 自身抛错）也要经 finally 回收批次（end_batch）"""
     import pytest
     from types import SimpleNamespace
-    import avradar.__main__ as M
+    import avradar.core.pipeline as P
     from avradar.datatype import Movie
 
     calls = []
@@ -125,10 +125,10 @@ def test_scrape_movies_end_batch_called_when_hook_raises(monkeypatch):
     cfg = SimpleNamespace(
         translator=SimpleNamespace(engine=''),
         summarizer=SimpleNamespace(extra_fanarts=SimpleNamespace(enabled=False)))
-    monkeypatch.setattr(M, 'Cfg', lambda: cfg)
-    monkeypatch.setattr(M, 'ensure_alias_map_loaded', lambda: None)
-    monkeypatch.setattr(M, 'parallel_crawler', fake_parallel_crawler)
+    monkeypatch.setattr(P, 'Cfg', lambda: cfg)
+    monkeypatch.setattr(P, 'ensure_alias_map_loaded', lambda: None)
+    monkeypatch.setattr(P, 'parallel_crawler', fake_parallel_crawler)
 
     with pytest.raises(RuntimeError):
-        M._scrape_movies([Movie('X-1')], ExplodingHook())
+        P._scrape_movies([Movie('X-1')], ExplodingHook())
     assert calls == ['begin_batch', 'end_batch']

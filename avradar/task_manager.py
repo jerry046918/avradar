@@ -98,7 +98,7 @@ class TaskManager:
         self.tracker.set_total_movies(len(movies))
 
         # 导入需要的模块
-        from avradar.__main__ import RunNormalModeWithCallback
+        from avradar.core import run_normal_mode_with_callback
         from avradar.datatype import Movie
 
         # 重建Movie对象
@@ -178,7 +178,7 @@ class TaskManager:
         def run_scraping():
             """在线程中运行刮削"""
             try:
-                RunNormalModeWithCallback(
+                run_normal_mode_with_callback(
                     movie_objects,
                     progress_callback=progress_callback,
                     stop_flag=self._stop_flag
