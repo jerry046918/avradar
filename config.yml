@@ -11,34 +11,22 @@ crawler:
     - fanza
     fc2:
     - fc2
-    - avsox
-    - javdb
-    - javmenu
     - fc2ppvdb
     getchu:
     - dl_getchu
     gyutto:
     - gyutto
     normal:
-    - airav
-    - avsox
-    - javbus
-    - javdb
-    - javlib
     - jav321
-    - mgstage
-    - prestige
+    - airav
+    - avwiki
   sleep_after_scraping: PT1S
   use_javdb_cover: fallback
 network:
-  proxy_free:
-    avsox: https://avsox.click
-    javbus: https://www.seedmm.help
-    javdb: https://javdb368.com
-    javlib: https://www.y78k.com
+  proxy_free: {}
   proxy_server: null
   retry: 3
-  timeout: PT10S
+  timeout: PT30S
 other:
   auto_update: false
   check_update: true
