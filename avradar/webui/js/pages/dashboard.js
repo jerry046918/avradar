@@ -3,7 +3,8 @@
 //   - 状态卡：/scheduler/status + /scheduler/statistics（mount 拉取 + 30s 轮询）
 //   - 任务卡：store.taskProgress（WS 推送，订阅即回放现值）；running 才渲染，
 //     终态摘要仅在本页会话内见过 running 后展示，否则整卡隐藏不留占位
-//   - 最近刮削：/scheduler/records 前 6 条横向卡片；taskProgress 终态迁移自动刷新
+//   - 最近刮削：/scheduler/records 前 6 条横向卡片；taskProgress 终态迁移自动刷新；
+//     封面探测/回收统一走 ui/cover.js（.jpg→.png→.webp，blob 按渲染代数键控）
 //   - 扫描 CTA：模态内 /files/browse 逐级浏览（含返回上级）→ /config 取
 //     output_folder_pattern 做输出路径预览 → /tasks/scan + /tasks/start
 //     （scan 响应的 movies 原样透传给 start）
@@ -14,6 +15,7 @@ import * as store from '../store.js';
 import { el, fmt } from '../ui/dom.js';
 import { openModal, closeModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
+import { loadCover, nextGen as nextCoverGen, revokeAll as revokeCovers, coverPattern } from '../ui/cover.js';
 
 const REFRESH_MS = 30000;   // 状态卡轮询间隔
 const RECORDS_COUNT = 6;    // 最近刮削展示条数
@@ -23,7 +25,6 @@ const TERMINAL = ['completed', 'error', 'stopped'];
 let ui = null;              // 骨架元素引用集合
 let cardsTimer = null;      // 状态卡轮询句柄
 let unsubProgress = null;   // taskProgress 订阅退订句柄
-let blobUrls = new Set();   // 记录封面对象 URL（用完 revoke）
 let recordsGen = 0;         // 记录区渲染代数：过期响应不落 DOM
 let browseSeq = 0;          // 目录浏览代数：快速连点目录时旧响应作废
 let seenRunning = false;    // 本页会话内是否见过 running（决定终态摘要去留）
@@ -48,7 +49,7 @@ export function unmount() {
     cardsTimer = null;
     unsubProgress?.();
     unsubProgress = null;
-    revokeBlobs();
+    revokeCovers();        // 封面 blob 全回收 + 在途请求作废
     recordsGen++;          // 在途记录请求作废
     closeModal();          // 页面协议：modal-root 在 #main 外，切页必须清
     ui = null;
@@ -89,9 +90,10 @@ function buildSkeleton() {
         el('h2', {}, '最近刮削'),
         ui.recordsBox);
 
-    // 4. 主 CTA
+    // 4. 主 CTA（任务进行中禁用，省一次服务端拒绝；onProgress 实时切换）
+    ui.scanBtn = el('button', { className: 'btn primary dash-scan-btn', onClick: openScanModal }, '扫描');
     const cta = el('section', { className: 'card dash-cta' },
-        el('button', { className: 'btn primary dash-scan-btn', onClick: openScanModal }, '扫描'),
+        ui.scanBtn,
         el('p', { className: 'dash-cta-sub' }, '选择媒体目录，预览输出路径后发起一轮刮削'));
 
     return el('div', { className: 'dash' }, cards, ui.taskCard, records, cta);
@@ -129,7 +131,7 @@ async function refreshCards() {
     } catch (e) {
         if (!ui) return;
         ui.nextScan.replaceChildren('—');
-        ui.nextSub.replaceChildren('读取失败：' + errText(e));
+        ui.nextSub.replaceChildren('读取失败：' + api.errText(e));
     }
     // 累计成功/失败 + 待重试
     try {
@@ -152,6 +154,8 @@ async function refreshCards() {
 function onProgress(p) {
     if (!ui) return;
     renderTaskCard(p);
+    // 扫描 CTA：任务进行中禁用（服务端会拒，前端先省一次往返）
+    ui.scanBtn.disabled = p?.status === 'running';
     // running -> 终态迁移：记录与统计立即刷新（无需等 30s 轮询）
     const status = p?.status || null;
     if (lastStatus === 'running' && TERMINAL.includes(status)) {
@@ -226,14 +230,21 @@ function crawlerRow(c) {
 
 function renderSummary(p) {
     const title = p.status === 'completed' ? '任务完成' : p.status === 'stopped' ? '任务已停止' : '任务出错';
+    // 摘要进度条按实际处理量渲染：completed 才是 100%，error/stopped 反映
+    // 中断时的真实进度（此前恒 100% 具有误导性）
+    const total = p.total_movies || 0;
+    const done = p.completed_movies || 0;
+    const pct = p.status === 'completed'
+        ? 100
+        : (total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0);
     return el('div', {},
         el('div', { className: 'dash-task-head' },
             el('h2', {}, title),
-            el('span', { className: 'dash-task-count' }, `已处理 ${p.completed_movies || 0} / ${p.total_movies || 0} 部`)),
+            el('span', { className: 'dash-task-count' }, `已处理 ${done} / ${total} 部`)),
         el('div', { className: 'progress dash-progress' },
             el('div', {
                 className: `progress-fill ${p.status === 'completed' ? 'ok' : p.status === 'error' ? 'fail' : ''}`,
-                style: { width: '100%' },
+                style: { width: pct + '%' },
             })),
         p.error_message ? el('p', { className: 'dash-error' }, p.error_message) : null,
         el('a', { className: 'dash-link', href: '#/library' }, '查看记录 ›'));
@@ -244,27 +255,31 @@ function renderSummary(p) {
 async function refreshRecords() {
     if (!ui) return;
     const gen = ++recordsGen;
-    revokeBlobs();   // 重渲染前释放上一轮封面对象 URL
+    const cgen = nextCoverGen();   // 翻代：上一轮封面 blob 回收 + 在途请求作废
     try {
-        const data = await api.scheduler.records('all', 1, RECORDS_COUNT);
+        // 封面文件名模板取自配置（进程内缓存，仅首次产生一次请求）
+        const [data, pattern] = await Promise.all([
+            api.scheduler.records('all', 1, RECORDS_COUNT),
+            coverPattern(),
+        ]);
         if (!ui || gen !== recordsGen) return;
         const records = data?.records || [];
         // replaceChildren 不拍平数组（数组会被按 DOMString 字符串化），必须展开
         ui.recordsBox.replaceChildren(...(records.length
-            ? records.map(recordCard)
+            ? records.map(r => recordCard(r, cgen, pattern))
             : [el('div', { className: 'empty-state dash-records-empty' }, '暂无刮削记录')]));
     } catch (e) {
         if (!ui || gen !== recordsGen) return;
         ui.recordsBox.replaceChildren(
-            el('div', { className: 'empty-state dash-records-empty' }, '记录加载失败：' + errText(e)));
+            el('div', { className: 'empty-state dash-records-empty' }, '记录加载失败：' + api.errText(e)));
     }
 }
 
 /**
- * 单条记录卡：封面（简单版——仅尝试 <output_dir>/<番号>.jpg，失败降级番号占位块；
- * 过期扩展名探测等交给 Task 8 的 probe 模块）+ 番号 + 状态徽章 + 时间
+ * 单条记录卡：封面（ui/cover.js 探测 .jpg/.png/.webp，miss 降级番号占位块）
+ * + 番号 + 状态徽章 + 时间
  */
-function recordCard(r) {
+function recordCard(r, cgen, pattern) {
     const num = r.dvdid || r.cid || '未知番号';
     const status = r.status || '';
     const badgeClass = status === 'success' ? 'ok' : status === 'failed' ? 'fail' : 'pending';
@@ -272,20 +287,13 @@ function recordCard(r) {
 
     const cover = el('div', { className: 'dash-cover' },
         el('span', { className: 'dash-cover-ph' }, num));
-    if (r.output_dir && (r.dvdid || r.cid)) {
-        api.files.image(`${r.output_dir}/${r.dvdid || r.cid}.jpg`)
-            .then(url => {
-                // 卡片已被重渲染带走 / 页面已卸载：URL 即刻释放防泄漏
-                if (!ui || !cover.isConnected) {
-                    URL.revokeObjectURL(url);
-                    return;
-                }
-                blobUrls.add(url);
-                cover.replaceChildren(
-                    el('img', { className: 'dash-cover-img', src: url, alt: num, loading: 'lazy' }));
-            })
-            .catch(() => { /* 404/网络失败：保留番号占位块 */ });
-    }
+    loadCover({ output_dir: r.output_dir, dvdid: r.dvdid || r.cid, pattern }, cgen)
+        .then(url => {
+            // null = 无封面/网络失败/已翻代（迟到 blob 模块内已自行回收）
+            if (!url || !cover.isConnected) return;
+            cover.replaceChildren(
+                el('img', { className: 'dash-cover-img', src: url, alt: num, loading: 'lazy' }));
+        });
 
     return el('div', { className: 'dash-record' },
         cover,
@@ -298,15 +306,10 @@ function recordCard(r) {
                     : null)));
 }
 
-function revokeBlobs() {
-    for (const url of blobUrls) URL.revokeObjectURL(url);
-    blobUrls.clear();
-}
-
 // ==================== 4. 扫描 CTA（目录浏览 → 输出预览 → scan+start） ====================
 
 function openScanModal() {
-    const body = el('div', { className: 'scan-modal' });
+    const body = el('div', {});
     openModal({ title: '扫描媒体目录', body });
     renderBrowseView(body);
 }
@@ -321,7 +324,7 @@ async function renderBrowseView(body, path = null) {
     } catch (e) {
         if (seq !== browseSeq || !body.isConnected) return;
         body.replaceChildren(
-            el('p', { className: 'dash-error' }, '目录读取失败：' + errText(e)),
+            el('p', { className: 'dash-error' }, '目录读取失败：' + api.errText(e)),
             el('button', { className: 'btn', onClick: () => renderBrowseView(body, path) }, '重试'));
         return;
     }
@@ -366,7 +369,7 @@ async function renderConfirmView(body, root) {
     const preview = pattern
         ? (/[\\/]$/.test(pattern) ? pattern : pattern + '/')
         : '（未配置，输出路径取决于服务端默认值）';
-    const startBtn = el('button', { className: 'btn primary', onClick: e => startScan(root, e.currentTarget) }, '开始扫描');
+    const startBtn = el('button', { className: 'btn primary', onClick: e => startScan(root, e.currentTarget, body) }, '开始扫描');
     body.replaceChildren(
         el('div', { className: 'scan-confirm' },
             el('div', { className: 'scan-field' },
@@ -380,8 +383,8 @@ async function renderConfirmView(body, root) {
                 startBtn)));
 }
 
-/** 确认：scan 拿 movies 原样传 start；结果 toast + 关模态 */
-async function startScan(root, btn) {
+/** 确认：scan 拿 movies 原样传 start；成功关模态，失败保留确认视图（重选/重试都在原位） */
+async function startScan(root, btn, body) {
     if (scanBusy) return;
     scanBusy = true;
     btn.disabled = true;
@@ -398,16 +401,10 @@ async function startScan(root, btn) {
         toast(`已开始处理 ${scan.total} 部影片`, 'success');
         closeModal();
     } catch (e) {
-        toast('扫描失败：' + errText(e), 'error');
-        closeModal();
+        toast('扫描失败：' + api.errText(e), 'error');
+        // 保留模态并回到确认视图：用户不必重新导航目录树即可重试或重选目录
+        renderConfirmView(body, root);
     } finally {
         scanBusy = false;
     }
-}
-
-// ==================== 工具 ====================
-
-/** ApiError（detail）与网络层原生 TypeError（message）统一取可读文案 */
-function errText(e) {
-    return (e && (e.detail || e.message)) || '未知错误';
 }

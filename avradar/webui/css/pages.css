@@ -245,6 +245,7 @@
     padding: 2px 6px;
     border-radius: var(--radius-input);
     overflow-wrap: anywhere;
+    font-family: Consolas, Monaco, "Courier New", monospace;
 }
 
 .scan-dir-list {
@@ -310,9 +311,14 @@
     background: var(--surface-2);
     border-radius: var(--radius-input);
     padding: var(--space-2) var(--space-3);
-    font-family: Consolas, Monaco, "Courier New", monospace;
     font-size: var(--fs-sm);
     overflow-wrap: anywhere;
+}
+
+/* 路径展示统一等宽字体栈（.scan-path code 与 .scan-path-value 同栈） */
+.scan-path code,
+.scan-path-value {
+    font-family: Consolas, Monaco, "Courier New", monospace;
 }
 
 .scan-actions {
@@ -345,6 +351,283 @@
 @media (max-width: 768px) {
     .dash-cards {
         grid-template-columns: 1fr;
+    }
+}
+
+/* ==================== 影片库页 ==================== */
+
+.lib {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.lib .card {
+    margin-bottom: 0;   /* 间距交给 .lib 的 gap */
+}
+
+/* ---- 页内 tab（影片记录 / 任务历史[Task 9]） + 状态筛选共用形态 ---- */
+.lib-tabs,
+.lib-status-tabs {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.lib-tab {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: var(--space-2) var(--space-3);
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.lib-tab:hover {
+    background: transparent;
+    color: var(--text);
+}
+
+.lib-tab.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+}
+
+.lib-tab-count {
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: var(--radius-badge);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-weight: 400;
+}
+
+/* ---- 工具条：状态筛选 + 搜索 ---- */
+.lib-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
+.lib-search {
+    width: 220px;
+}
+
+/* ---- 批量操作条（无选中隐藏；display 覆盖需显式 [hidden]） ---- */
+.lib-batch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+}
+
+.lib-batch[hidden] {
+    display: none;
+}
+
+.lib-batch-info {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
+.lib-batch-actions {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.lib-batch-note {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    margin-top: var(--space-2);
+}
+
+/* ---- 记录卡片列表 ---- */
+.lib-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: var(--space-4);
+}
+
+.lib-cards .empty-state {
+    grid-column: 1 / -1;
+    min-height: 200px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-card);
+}
+
+.lib-card {
+    display: flex;
+    gap: var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: var(--space-3);
+    transition: border-color 0.15s ease;
+}
+
+.lib-card.selected {
+    border-color: var(--accent);
+}
+
+.lib-check-wrap {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    padding-top: 3px;
+    cursor: pointer;
+}
+
+.lib-check-wrap:has(input:disabled) {
+    cursor: not-allowed;
+}
+
+.lib-check {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+}
+
+.lib-cover {
+    flex: none;
+    width: 96px;
+    aspect-ratio: 3 / 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-2);
+    border-radius: var(--radius-input);
+    overflow: hidden;
+}
+
+.lib-cover-ph {
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-align: center;
+    padding: 0 4px;
+    overflow-wrap: anywhere;
+}
+
+.lib-cover-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.lib-body {
+    flex: 1;
+    min-width: 0;   /* 允许 code 路径内溢出换行 */
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.lib-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.lib-num {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.lib-retry {
+    margin-left: auto;
+    padding: 2px var(--space-3);
+    font-size: var(--fs-xs);
+}
+
+.lib-paths {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: var(--fs-xs);
+}
+
+.lib-path-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.lib-path-label {
+    flex: none;
+    color: var(--text-muted);
+}
+
+.lib-path {
+    min-width: 0;
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    background: var(--surface-2);
+    padding: 1px 6px;
+    border-radius: var(--radius-input);
+    overflow-wrap: anywhere;
+}
+
+.lib-path.muted {
+    font-family: inherit;
+    background: transparent;
+    padding: 1px 0;
+    color: var(--text-muted);
+}
+
+.lib-meta {
+    display: flex;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+/* 失败态错误信息 */
+.lib-error {
+    color: var(--danger);
+    background: rgba(239, 68, 68, 0.08);
+    border-radius: var(--radius-input);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+}
+
+/* ---- 分页器 ---- */
+.lib-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+}
+
+.lib-pager-info {
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+}
+
+/* 手机：卡片单列、工具条纵向堆叠 */
+@media (max-width: 768px) {
+    .lib-cards {
+        grid-template-columns: 1fr;
+    }
+
+    .lib-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .lib-search {
+        width: 100%;
     }
 }
 

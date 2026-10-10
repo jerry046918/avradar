@@ -22,6 +22,14 @@ export class ApiError extends Error {
     }
 }
 
+/**
+ * 统一取可读错误文案：ApiError 取后端 detail（构造时已并入 message），
+ * 网络层原生 TypeError 取 message。供各页 toast/错误行共用
+ */
+export function errText(e) {
+    return (e && (e.detail || e.message)) || '未知错误';
+}
+
 // ---------- 令牌管理 ----------
 
 export function getToken() {
@@ -133,6 +141,9 @@ export async function request(method, path, data = null) {
 // ---------- 分组 API（路径/参数/响应形状与后端 @router 一一对应） ----------
 
 export const api = {
+
+    /** 统一错误文案（ApiError.detail / TypeError.message），页面共用 */
+    errText,
 
     /** ---- /api/config 配置 ---- */
     config: {
