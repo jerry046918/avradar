@@ -178,9 +178,9 @@ function buildGroupScheduler() {
             '按固定间隔自动扫描输入目录并刮削新影片'),
         fieldRow('scheduler.interval_minutes', '扫描间隔（分钟）',
             ctl('scheduler.interval_minutes', el('input', {
-                type: 'number', className: 'st-input', min: 1, max: 1440, step: 1,
+                type: 'number', className: 'st-input', min: 1, step: 1,
             })),
-            '1–1440 的整数；保存后同步到运行中的调度器'),
+            '整数分钟；调度器实际按 1–1440 分钟区间执行，超出会有提示但不阻止保存'),
         fieldRow('scheduler.retry_failed', '重试失败项', checkRow('scheduler.retry_failed'),
             '每轮扫描时顺带重试上次失败的影片'));
 }
@@ -243,16 +243,18 @@ function buildGroupWebUI() {
 
 // ---- 字段构件 ----
 
-/** 登记字段包装行：label + 控件 + 提示 + 错误位（data-path 供后端校验错误定位） */
+/** 登记字段包装行：label + 控件 + 提示 + 警告/错误位（data-path 供后端校验错误定位） */
 function fieldRow(path, label, control, hint) {
+    const warn = el('div', { className: 'st-warn', hidden: true });
     const err = el('div', { className: 'st-err', hidden: true });
     const wrap = el('div', { className: 'st-field', dataset: { path } },
         el('label', { className: 'st-label' }, label),
         control,
         typeof hint === 'string' ? el('div', { className: 'st-hint' }, hint) : hint || null,
+        warn,
         err);
-    // ctl()/checkRow() 先注册了 ctrl，这里补 wrap/err（合并而非覆盖）
-    ui.f[path] = { ...(ui.f[path] || {}), wrap, err };
+    // ctl()/checkRow() 先注册了 ctrl，这里补 wrap/warn/err（合并而非覆盖）
+    ui.f[path] = { ...(ui.f[path] || {}), wrap, warn, err };
     wrap.classList.add('st-off');   // 加载完成前禁用态
     return wrap;
 }
@@ -261,7 +263,13 @@ function fieldRow(path, label, control, hint) {
 function ctl(path, input) {
     ui.f[path] = ui.f[path] || {};
     input.disabled = true;
-    input.addEventListener('input', () => { clearError(path); onFieldInput(path); updateState(); });
+    input.addEventListener('input', () => {
+        clearError(path);
+        // 超界间隔的黄色警示随输入实时出现；红错仍等 change/保存（避免打字中途闪红）
+        if (path === 'scheduler.interval_minutes') setFieldWarn(path, fieldWarn(path));
+        onFieldInput(path);
+        updateState();
+    });
     input.addEventListener('change', () => { clearError(path); validateField(path); onFieldInput(path); updateState(); });
     // fieldRow 稍后回填 err/wrap；先记控件
     const prev = ui.f[path];
@@ -341,6 +349,8 @@ function applyConfig(cfg) {
     ui.loadState.className = 'st-muted';
     clearAllErrors();
     hideYamlError();
+    // 基线值本身可能带超界取值（如 YAML 手写了 2000 分钟）：载入即亮黄条（不阻断）
+    for (const p of Object.keys(ui.f)) validateField(p);
     renderPreviews();
     updateState();
 }
@@ -433,12 +443,14 @@ function formatTemplate(tpl) {
     return { text: out, unknown, bad };
 }
 
-/** 单字段格式校验（null = 通过）；结果写入错误位 */
+/** 单字段格式校验：错误（红，阻断保存）与警告（黄，不阻断）分别落位；返回是否有阻断错误 */
 function validateField(path) {
     if (!ui || !loaded) return true;
-    const msg = fieldError(path);
-    if (msg) setFieldError(path, msg);
-    return !msg;
+    const err = fieldError(path);
+    const warn = fieldWarn(path);
+    if (err) setFieldError(path, err);
+    else setFieldWarn(path, warn);
+    return !err;
 }
 
 function fieldError(path) {
@@ -449,16 +461,26 @@ function fieldError(path) {
         case 'network.timeout':
             return ISO_DURATION_RE.test(v) ? null : '须为 ISO 8601 时长：PT30S、PT1M30S、PT1H（30s 这类写法无效）';
         case 'scheduler.interval_minutes': {
-            const n = Number(v);
-            return Number.isInteger(n) && n >= 1 && n <= 1440 ? null : '须为 1–1440 的整数（分钟）';
+            // 只拦“不是整数”（Number('') === 0 须排除）；超界降级为警告
+            //（后端 schema 无上限，调度器运行时按 1–1440 夹取）
+            return v.trim() !== '' && Number.isInteger(Number(v)) ? null : '须为整数（分钟）';
         }
         case 'network.retry': {
             const n = Number(v);
-            return Number.isInteger(n) && n >= 0 ? null : '须为不小于 0 的整数';
+            return v.trim() !== '' && Number.isInteger(n) && n >= 0 ? null : '须为不小于 0 的整数';
         }
         default:
             return null;
     }
+}
+
+/** 非阻断警告（后端 schema 放行、但与运行时行为有出入的取值） */
+function fieldWarn(path) {
+    if (path !== 'scheduler.interval_minutes') return null;
+    const f = ui.f[path];
+    const n = Number(f?.ctrl?.value);
+    if (!Number.isInteger(n) || (n >= 1 && n <= 1440)) return null;
+    return `间隔超出调度器实际执行区间（1–1440 分钟）：配置仍会保存，运行中的调度器按边界值执行`;
 }
 
 /** 收集表单当前值（与 baseline 同构） */
@@ -514,6 +536,7 @@ function clearError(path) {
     if (!f) return;
     f.wrap?.classList.remove('error');
     if (f.err) { f.err.hidden = true; f.err.textContent = ''; }
+    if (f.warn) { f.warn.hidden = true; f.warn.textContent = ''; }
 }
 
 function clearAllErrors() {
@@ -525,6 +548,16 @@ function setFieldError(path, msg) {
     if (!f) return;
     f.wrap?.classList.add('error');
     if (f.err) { f.err.textContent = msg; f.err.hidden = false; }
+    if (f.warn) { f.warn.hidden = true; f.warn.textContent = ''; }
+}
+
+/** 警告与错误互斥落位：msg 为空时清警告并确保无错误态 */
+function setFieldWarn(path, msg) {
+    const f = ui?.f?.[path];
+    if (!f) return;
+    f.wrap?.classList.remove('error');
+    if (f.err) { f.err.hidden = true; f.err.textContent = ''; }
+    if (f.warn) { f.warn.textContent = msg || ''; f.warn.hidden = !msg; }
 }
 
 /**
