@@ -404,6 +404,17 @@
     font-weight: 400;
 }
 
+/* ---- 页内视图容器（tab 切换只显隐；间距与 .lib 一致，显式 [hidden] 压过 flex） ---- */
+.lib-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.lib-view[hidden] {
+    display: none;
+}
+
 /* ---- 工具条：状态筛选 + 搜索 ---- */
 .lib-toolbar {
     display: flex;
@@ -613,6 +624,179 @@
 .lib-pager-info {
     color: var(--text-muted);
     font-size: var(--fs-sm);
+}
+
+/* ---- 任务历史 tab：执行日志行列表 ---- */
+.lib-hist-hint {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.lib-hist-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.lib-hist-list .empty-state {
+    min-height: 200px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-card);
+}
+
+.lib-hist-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: var(--space-2) var(--space-3);
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+}
+
+.lib-hist-item:hover,
+.lib-hist-item.expanded {
+    border-color: var(--accent);
+}
+
+.lib-hist-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.lib-hist-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    font-size: var(--fs-sm);
+}
+
+.lib-hist-id {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.lib-hist-time {
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.lib-hist-counts {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.lib-hist-counts .ok-num {
+    color: var(--success);
+    font-weight: 600;
+}
+
+.lib-hist-counts .fail-num {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+.lib-hist-status {
+    margin-left: auto;   /* 状态徽章与折叠箭头推到行尾 */
+}
+
+.lib-hist-caret {
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.lib-hist-detail {
+    margin-top: 0;   /* 间距交给 detail-inner 的分隔线内边距 */
+}
+
+.lib-hist-detail[hidden] {
+    display: none;
+}
+
+.lib-hist-detail-inner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+}
+
+.lib-hist-drows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.lib-hist-drow {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-size: var(--fs-xs);
+}
+
+.lib-hist-dlabel {
+    flex: none;
+    color: var(--text-muted);
+}
+
+/* 非失败态下后端写入的整轮摘要，弱化展示（失败态走 .lib-error 红色） */
+.lib-hist-note {
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+}
+
+.lib-hist-details-head {
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.lib-hist-details {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.lib-hist-details-empty {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+}
+
+.lib-hist-ditem {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    font-size: var(--fs-xs);
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-2);
+    border-radius: var(--radius-input);
+}
+
+.lib-hist-ditem-num {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.lib-hist-ditem-status {
+    flex: none;
+    color: var(--text-muted);
+}
+
+.lib-hist-ditem-err {
+    color: var(--danger);
+    overflow-wrap: anywhere;
+}
+
+/* 手动触发徽章（定时用中性 .badge.skip） */
+.lib .badge.accent {
+    background: rgba(37, 99, 235, 0.15);
+    color: var(--accent);
 }
 
 /* 手机：卡片单列、工具条纵向堆叠 */

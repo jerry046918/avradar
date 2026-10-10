@@ -1,10 +1,16 @@
-// 影片库页：刮削记录主视图（Task 9 将在页内 tab 追加"任务历史"次级视图）
-// 结构：页内 tab 骨架（当前仅"影片记录"）→ 工具条（状态筛选 tab + 搜索框，300ms 防抖）
-//   → 批量操作条（勾选 success 记录后出现）→ 记录卡片列表 → 分页器
-// 数据：/scheduler/records（status/page/page_size/search；响应自带 pagination 与
-//   statistics，筛选 tab 计数即取自后者）；封面探测/回收统一走 ui/cover.js
-//   （.jpg→.png→.webp，blob 按渲染代数键控）
-// 实时性：订阅 store.taskProgress，任务 running→终态迁移自动刷新当前页
+// 影片库页：页内双 tab —— 影片记录（主）+ 任务历史（次）
+// 结构：页内 tab → 两个互斥视图容器（.lib-view，切 tab 只显隐 + 懒加载，各自
+//   页码/筛选/展开态在模块状态里互不干扰）：
+//   [影片记录] 工具条（状态筛选 tab + 搜索框，300ms 防抖）→ 批量操作条（勾选
+//   success 记录后出现）→ 记录卡片列表 → 分页器
+//   [任务历史] 工具条（说明 + 清空按钮）→ 执行日志行列表（行点击展开详情）→ 分页器
+// 数据：记录 = /scheduler/records（status/page/page_size/search；响应自带
+//   pagination 与 statistics，筛选 tab 计数即取自后者）；封面探测/回收统一走
+//   ui/cover.js（.jpg→.png→.webp，blob 按渲染代数键控）。
+//   历史 = /scheduler/logs 分页列表 + /scheduler/logs/{id} 展开详情（details 数组
+//   逐条渲染；耗时 = end-start 前端计算）；清空 = /scheduler/logs/clear（确认模态）
+// 实时性：订阅 store.taskProgress，任务 running→终态迁移自动刷新当前 tab，
+//   另一已加载 tab 置脏、切回时重载
 // 单卡操作：失败卡「重试」= files[0] 父目录 scan → 按 dvdid/cid 匹配 → 只 start
 //   这一部（匹配不到说明文件已被移动/删除，toast 说明；有任务在跑服务端会拒，
 //   toast 转达）
@@ -12,7 +18,7 @@
 //   非 success 勾选禁用）→「删除文件」（确认模态列明数量）/「移除记录」
 //   （逐项 deleteRecord，聚合成功/失败数 toast）；操作后刷新列表
 // 渲染纪律：动态内容一律经 dom.js 的 el() 以文本子节点写入（等价 escapeHtml），
-//   不拼 HTML 字符串；unmount 清订阅/防抖定时器/blob/modal
+//   不拼 HTML 字符串；unmount 清订阅/防抖定时器/blob/modal/两 tab 全部在途请求
 import { api } from '../api.js';
 import * as store from '../store.js';
 import { el, fmt } from '../ui/dom.js';
@@ -21,11 +27,15 @@ import { toast } from '../ui/toast.js';
 import { loadCover, nextGen as nextCoverGen, revokeAll as revokeCovers, coverPattern } from '../ui/cover.js';
 
 const PAGE_SIZE = 12;               // 每页记录数
+const HIST_PAGE_SIZE = 12;          // 任务历史每页条数
 const SEARCH_DEBOUNCE_MS = 300;     // 搜索防抖
 const TERMINAL = ['completed', 'error', 'stopped'];
 
-// 页内 tab（Task 9 追加 { id: 'history', label: '任务历史' }）
-const PAGE_TABS = [{ id: 'records', label: '影片记录' }];
+// 页内 tab：影片记录（主）+ 任务历史（次，Task 9）
+const PAGE_TABS = [
+    { id: 'records', label: '影片记录' },
+    { id: 'history', label: '任务历史' },
+];
 // 状态筛选（all 与后端 /scheduler/records 的 status 参数一一对应）
 const STATUS_TABS = [
     { id: 'all', label: '全部' },
@@ -33,10 +43,19 @@ const STATUS_TABS = [
     { id: 'failed', label: '失败' },
     { id: 'pending', label: '待处理' },
 ];
+// 执行日志状态 → 徽章（TaskExecutionLog.status：running/success/failed/partial）
+const LOG_STATUS = {
+    success: { cls: 'ok', text: '成功' },
+    failed: { cls: 'fail', text: '失败' },
+    partial: { cls: 'pending', text: '部分成功' },
+    running: { cls: 'running', text: '进行中' },
+};
+// details 明细条目状态文案（未知状态回退原值展示）
+const DETAIL_STATUS = { success: '成功', failed: '失败', skipped: '跳过', pending: '待处理' };
 
 // ---- 页面可变状态（mount 重建 / unmount 清空；异步回调用 ui 判活） ----
 let ui = null;                  // 骨架元素引用集合
-let activePageTab = 'records';  // 页内 tab（当前仅一个，骨架留给 Task 9）
+let activePageTab = 'records';  // 页内 tab（records / history）
 let statusFilter = 'all';
 let searchText = '';
 let page = 1;
@@ -53,6 +72,19 @@ let searchTimer = null;         // 搜索防抖句柄
 let unsubProgress = null;       // taskProgress 订阅退订句柄
 let lastTaskStatus = null;      // 检测 running→终态迁移
 let busy = false;               // 重试/批量操作防重入
+let recordsDirty = false;       // records tab 脏标记（隐藏期间任务转终态置脏，切回重载）
+
+// ---- 任务历史 tab 独立状态（与 records tab 各自保留，互不覆盖） ----
+let histLoaded = false;         // 是否已加载过（切 tab 懒加载 + 脏重载判定）
+let histDirty = false;          // 已加载但有新数据，下次切入重载
+let histPage = 1;
+let histTotal = 0;
+let histTotalPages = 1;
+let histExpanded = null;        // 当前展开行的日志 id（切 tab 保留，重载作废）
+let histLogs = [];              // 当前页日志（行展开/收起局部重渲用）
+let histGen = 0;                // 历史列表渲染代数：过期响应不落 DOM
+let expandedDetailEl = null;    // 展开行的详情容器引用（重渲时重建）
+let clearBusy = false;          // 清空日志防重入
 
 export function mount(container) {
     mountGen++;                 // 新实例上线：旧实例的在途异步操作全部作废
@@ -68,10 +100,21 @@ export function mount(container) {
     selected = new Set();
     lastTaskStatus = null;
     busy = false;
+    recordsDirty = false;
     recordsGen++;
+    histLoaded = false;
+    histDirty = false;
+    histPage = 1;
+    histTotal = 0;
+    histTotalPages = 1;
+    histExpanded = null;
+    histLogs = [];
+    histGen++;
+    expandedDetailEl = null;
+    clearBusy = false;
     container.replaceChildren(buildSkeleton());
     refresh();
-    // 订阅即回放现值；任务转终态自动刷新当前页（重试发起的刮削完成即见结果）
+    // 订阅即回放现值；任务转终态自动刷新当前 tab（重试发起的刮削完成即见结果）
     unsubProgress = store.subscribe('taskProgress', onProgress);
 }
 
@@ -83,6 +126,8 @@ export function unmount() {
     searchTimer = null;
     revokeCovers();       // 封面 blob 全回收 + 在途请求作废
     recordsGen++;         // 在途记录请求作废
+    histGen++;            // 在途任务历史请求作废
+    expandedDetailEl = null;
     closeModal();         // 页面协议：modal-root 在 #main 外，切页必须清
     ui = null;
 }
@@ -95,7 +140,7 @@ function buildSkeleton() {
     ui.tabBar = el('div', { className: 'lib-tabs' });
     renderPageTabs();
 
-    // 2. 工具条：状态筛选 tab + 搜索框
+    // 2. 视图 A：影片记录（工具条 + 批量条 + 卡片列表 + 分页器收拢为一个视图）
     ui.statusTabs = el('div', { className: 'lib-status-tabs' });
     ui.searchInput = el('input', {
         type: 'search',
@@ -103,26 +148,32 @@ function buildSkeleton() {
         placeholder: '搜索番号 / 文件名',
         oninput: onSearchInput,
     });
-
-    // 3. 批量操作条（无选中时隐藏）
-    ui.batchBar = el('div', { className: 'card lib-batch', hidden: true });
-
-    // 4. 记录卡片列表
+    ui.batchBar = el('div', { className: 'card lib-batch', hidden: true });   // 无选中时隐藏
     ui.listBox = el('div', { className: 'lib-cards' },
         el('div', { className: 'empty-state' }, '加载记录…'));
-
-    // 5. 分页器
     ui.pager = el('div', { className: 'lib-pager' });
-
-    return el('div', { className: 'lib' },
-        ui.tabBar,
+    ui.recordsView = el('div', { className: 'lib-view' },
         el('div', { className: 'lib-toolbar' }, ui.statusTabs, ui.searchInput),
         ui.batchBar,
         ui.listBox,
         ui.pager);
+
+    // 3. 视图 B：任务历史（清空按钮 + 日志行列表 + 分页器；初始隐藏，切入懒加载）
+    ui.histClearBtn = el('button', { className: 'btn danger', onClick: confirmClearLogs }, '清空日志');
+    ui.histListBox = el('div', { className: 'lib-hist-list' },
+        el('div', { className: 'empty-state' }, '加载任务历史…'));
+    ui.histPager = el('div', { className: 'lib-pager' });
+    ui.historyView = el('div', { className: 'lib-view', hidden: true },
+        el('div', { className: 'lib-toolbar' },
+            el('span', { className: 'lib-hist-hint' }, '每次定时 / 手动扫描的执行记录'),
+            ui.histClearBtn),
+        ui.histListBox,
+        ui.histPager);
+
+    return el('div', { className: 'lib' }, ui.tabBar, ui.recordsView, ui.historyView);
 }
 
-/** 页内 tab（Task 9 接入"任务历史"时扩展） */
+/** 页内 tab 按钮（active 态随 activePageTab 重渲） */
 function renderPageTabs() {
     ui.tabBar.replaceChildren(...PAGE_TABS.map(t => el('button', {
         className: `lib-tab${activePageTab === t.id ? ' active' : ''}`,
@@ -130,10 +181,24 @@ function renderPageTabs() {
     }, t.label)));
 }
 
+/**
+ * 切页内 tab：只切换两个视图容器的显隐，各自 DOM/状态原样保留；
+ * 目标 tab 首次切入懒加载，期间被置脏（任务转终态）则重载
+ */
 function switchTab(id) {
     if (!PAGE_TABS.some(t => t.id === id) || activePageTab === id) return;
-    activePageTab = id;   // 骨架就位：当前仅 records，Task 9 在此分派次级视图
+    activePageTab = id;
     renderPageTabs();
+    if (!ui) return;
+    const showHistory = id === 'history';
+    ui.recordsView.hidden = showHistory;
+    ui.historyView.hidden = !showHistory;
+    if (showHistory) {
+        if (!histLoaded || histDirty) refreshHistory();
+    } else if (recordsDirty) {
+        recordsDirty = false;
+        refresh();
+    }
 }
 
 // ==================== 数据加载 ====================
@@ -371,6 +436,228 @@ function goToPage(p) {
     refresh();
 }
 
+// ==================== 任务历史 tab ====================
+
+/** 加载任务历史列表（histGen 键控：过期响应/切页后的回包不落 DOM） */
+async function refreshHistory() {
+    if (!ui) return;
+    const gen = ++histGen;
+    expandedDetailEl = null;
+    ui.histListBox.replaceChildren(el('div', { className: 'empty-state' }, '加载任务历史…'));
+    let data;
+    try {
+        data = await api.scheduler.logs(histPage, HIST_PAGE_SIZE);
+    } catch (e) {
+        if (!ui || gen !== histGen) return;
+        ui.histListBox.replaceChildren(el('div', { className: 'empty-state' },
+            '任务历史加载失败：' + api.errText(e)));
+        return;
+    }
+    if (!ui || gen !== histGen) return;
+    histLoaded = true;
+    histDirty = false;
+    const logs = data?.logs || [];
+    const pg = data?.pagination || {};
+    histTotal = pg.total || 0;
+    histTotalPages = Math.max(1, pg.total_pages || 1);   // 后端 total=0 时给 0，兜底 1
+    histExpanded = null;          // 行随重载重建，展开态作废
+    // 后端日志条数上限裁剪可能使当前页越界（含清空后 total=0），回拉重取
+    if (histPage > histTotalPages) {
+        histPage = histTotalPages;
+        refreshHistory();
+        return;
+    }
+    renderHistLogs(logs);
+    renderHistPager();
+}
+
+function renderHistLogs(logs) {
+    if (!ui) return;
+    histLogs = logs;
+    expandedDetailEl = null;
+    if (!logs.length) {
+        ui.histListBox.replaceChildren(
+            el('div', { className: 'empty-state' }, '暂无任务执行记录'));
+        return;
+    }
+    ui.histListBox.replaceChildren(...logs.map(logRow));
+}
+
+/**
+ * 单条执行日志行：触发徽章（定时/手动）/ 起止时间 / 耗时（前端算）/ 四计数 /
+ * 状态徽章；整行可点击（Enter/空格同效）展开详情面板
+ */
+function logRow(log) {
+    const id = String(log.id ?? '');
+    const expanded = histExpanded === id;
+    const st = LOG_STATUS[log.status] || { cls: 'skip', text: log.status || '未知' };
+    const manual = log.trigger_type === 'manual';
+    const dur = fmtDuration(log.start_time, log.end_time);
+    const detail = el('div', { className: 'lib-hist-detail', hidden: expanded ? null : '' },
+        expanded ? el('div', { className: 'lib-hist-detail-inner' }, '加载详情…') : null);
+    if (expanded) expandedDetailEl = detail;
+    return el('div', {
+        className: `lib-hist-item${expanded ? ' expanded' : ''}`,
+        role: 'button',
+        tabindex: '0',
+        'aria-expanded': String(expanded),
+        onClick: () => toggleHistRow(id),
+        onKeydown: e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();   // 空格不触发页面滚动
+                toggleHistRow(id);
+            }
+        },
+    },
+        el('div', { className: 'lib-hist-row' },
+            el('span', { className: `badge ${manual ? 'accent' : 'skip'}` }, manual ? '手动' : '定时'),
+            el('span', { className: 'lib-hist-id' }, `#${id || '—'}`),
+            el('span', { className: 'lib-hist-time' },
+                `${fmtLogTime(log.start_time)} → ${log.end_time ? fmtLogTime(log.end_time) : '进行中'}`,
+                dur != null ? `（${dur}）` : null),
+            el('span', { className: 'lib-hist-counts' },
+                el('span', {}, `扫描 ${log.scanned_count ?? 0}`),
+                el('span', {}, `处理 ${log.processed_count ?? 0}`),
+                el('span', { className: 'ok-num' }, `成功 ${log.success_count ?? 0}`),
+                el('span', { className: 'fail-num' }, `失败 ${log.failed_count ?? 0}`)),
+            el('span', { className: `badge ${st.cls} lib-hist-status` }, st.text),
+            el('span', { className: 'lib-hist-caret' }, expanded ? '▾' : '▸')),
+        detail);
+}
+
+/** 行展开/收起：整表局部重渲（无封面开销）+ 拉取详情填充展开面板 */
+function toggleHistRow(id) {
+    if (!ui) return;
+    histExpanded = histExpanded === id ? null : id;
+    renderHistLogs(histLogs);
+    if (histExpanded === id) loadHistDetail(id);
+}
+
+/** 展开行详情：logDetail(id) 的 details 数组逐条渲染（文本节点写入即转义） */
+async function loadHistDetail(id) {
+    if (!ui || histExpanded !== id) return;
+    const gen = histGen;
+    const mg = mountGen;             // I2：跨实例守卫
+    const box = expandedDetailEl;
+    if (!box) return;
+    box.replaceChildren(el('div', { className: 'lib-hist-detail-inner' }, '加载详情…'));
+    let data;
+    try {
+        data = await api.scheduler.logDetail(id);
+    } catch (e) {
+        if (!ui || mg !== mountGen || gen !== histGen || histExpanded !== id || !box.isConnected) return;
+        box.replaceChildren(el('div', { className: 'lib-hist-detail-inner lib-error' },
+            '详情加载失败：' + api.errText(e)));
+        return;
+    }
+    if (!ui || mg !== mountGen || gen !== histGen || histExpanded !== id || !box.isConnected) return;
+    box.replaceChildren(el('div', { className: 'lib-hist-detail-inner' },
+        ...histDetailContent(data?.log || {})));
+}
+
+/** 详情面板内容：起止/耗时/五计数 + error_message + details 逐条明细 */
+function histDetailContent(log) {
+    const st = LOG_STATUS[log.status] || { cls: 'skip', text: log.status || '未知' };
+    const manual = log.trigger_type === 'manual';
+    const dur = fmtDuration(log.start_time, log.end_time);
+    const details = Array.isArray(log.details) ? log.details : [];
+    const drow = (label, ...values) => el('div', { className: 'lib-hist-drow' },
+        el('span', { className: 'lib-hist-dlabel' }, label), ...values);
+    return [
+        el('div', { className: 'lib-hist-drows' },
+            drow('触发方式', manual ? '手动触发' : '定时触发'),
+            drow('状态', el('span', { className: `badge ${st.cls}` }, st.text)),
+            drow('开始时间', fmtLogTime(log.start_time)),
+            drow('结束时间', log.end_time ? fmtLogTime(log.end_time) : '进行中'),
+            drow('耗时', dur != null ? dur : '—'),
+            drow('计数', `扫描 ${log.scanned_count ?? 0} · 处理 ${log.processed_count ?? 0}`
+                + ` · 成功 ${log.success_count ?? 0} · 失败 ${log.failed_count ?? 0}`
+                + ` · 跳过 ${log.skipped_count ?? 0}`)),
+        // 后端把整轮摘要也写进 error_message：仅失败态红色呈现，其余弱化展示
+        log.error_message
+            ? el('div', { className: log.status === 'failed' ? 'lib-error' : 'lib-hist-note' },
+                log.error_message)
+            : null,
+        el('div', { className: 'lib-hist-details-head' }, `处理明细（${details.length} 条）`),
+        details.length
+            ? el('div', { className: 'lib-hist-details' }, details.map(histDetailItem))
+            : el('div', { className: 'lib-hist-details-empty' }, '（本轮无逐条明细）'),
+    ];
+}
+
+/** details 单条：番号 + 状态 + 错误文本（均以文本子节点写入，天然转义） */
+function histDetailItem(d) {
+    if (d == null || typeof d !== 'object') {
+        return el('div', { className: 'lib-hist-ditem' }, String(d ?? ''));
+    }
+    const num = d.dvdid || d.cid || d.num || d.id || '';
+    const status = d.status != null ? (DETAIL_STATUS[d.status] || String(d.status)) : '';
+    const error = d.error || d.error_message || d.message || '';
+    return el('div', { className: 'lib-hist-ditem' },
+        el('span', { className: 'lib-hist-ditem-num' }, num || '未知番号'),
+        status ? el('span', { className: 'lib-hist-ditem-status' }, status) : null,
+        error ? el('span', { className: 'lib-hist-ditem-err' }, error) : null);
+}
+
+/** 任务历史分页器（与 records 同形态，独立页码） */
+function renderHistPager() {
+    if (!ui) return;
+    ui.histPager.replaceChildren(
+        el('button', {
+            className: 'btn',
+            disabled: histPage <= 1 ? '' : null,
+            onClick: () => goHistPage(histPage - 1),
+        }, '上一页'),
+        el('span', { className: 'lib-pager-info' },
+            histTotal ? `第 ${histPage} / ${histTotalPages} 页 · 共 ${histTotal} 条` : '共 0 条'),
+        el('button', {
+            className: 'btn',
+            disabled: histPage >= histTotalPages ? '' : null,
+            onClick: () => goHistPage(histPage + 1),
+        }, '下一页'));
+}
+
+function goHistPage(p) {
+    const target = Math.min(Math.max(1, p), histTotalPages);
+    if (target === histPage) return;
+    histPage = target;
+    refreshHistory();
+}
+
+/** 清空全部任务日志：确认模态 → clearLogs → toast + 回第一页刷新 */
+function confirmClearLogs() {
+    if (!ui || clearBusy) return;
+    openModal({
+        title: '清空任务历史',
+        body: el('div', {},
+            el('p', {}, '将删除全部任务执行日志，此操作不可撤销。'),
+            el('p', { className: 'lib-batch-note' },
+                '影片刮削记录不受影响；日志会随下一轮扫描自动再产生。')),
+        actions: [
+            { label: '取消' },
+            { label: '清空', className: 'danger', onClick: () => { doClearLogs(); } },
+        ],
+    });
+}
+
+async function doClearLogs() {
+    if (!ui || clearBusy) return;
+    const mg = mountGen;             // I2：跨实例守卫
+    clearBusy = true;
+    try {
+        await api.scheduler.clearLogs();
+        if (!ui || mg !== mountGen) return;   // 迟到回包不碰新实例状态
+        toast('已清空任务日志', 'success');
+        histPage = 1;
+        refreshHistory();
+    } catch (e) {
+        if (!ui || mg !== mountGen) return;
+        toast('清空失败：' + api.errText(e), 'error');
+    } finally {
+        if (ui && mg === mountGen) clearBusy = false;
+    }
+}
+
 // ==================== 单卡操作：失败重试 ====================
 
 /**
@@ -501,7 +788,14 @@ function onProgress(p) {
     if (lastTaskStatus === 'running' && TERMINAL.includes(status)) {
         busy = false;        // C1 兜底：终态强制清 busy，任何路径遗漏都不会卡死按钮
         renderBatchBar();
-        refresh();           // 任务转终态：当前页自动刷新（重试结果、批量期间的变更即时可见）
+        // 任务转终态：当前 tab 立即刷新；另一已加载 tab 置脏，切回时重载（各自页码保留）
+        if (activePageTab === 'history') {
+            refreshHistory();
+            recordsDirty = true;
+        } else {
+            refresh();
+            if (histLoaded) histDirty = true;
+        }
     }
     lastTaskStatus = status;
 }
@@ -513,4 +807,27 @@ function parentDir(p) {
     const s = String(p);
     const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
     return i > 0 ? s.slice(0, i) : s;
+}
+
+/** ISO 时间 → MM-DD HH:mm:ss（无法解析返回 — ） */
+function fmtLogTime(v) {
+    const d = new Date(v);
+    if (!v || Number.isNaN(d.getTime())) return '—';
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} `
+        + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** 起止时间差 → 可读时长（缺 end / 解析失败 / 负值返回 null，调用方自行兜底） */
+function fmtDuration(start, end) {
+    if (!start || !end) return null;
+    const s = new Date(start);
+    const e = new Date(end);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return null;
+    const sec = (e - s) / 1000;
+    if (sec < 0) return null;
+    if (sec < 60) return `${sec.toFixed(1)} 秒`;
+    const m = Math.floor(sec / 60);
+    if (m < 60) return `${m} 分 ${Math.round(sec % 60)} 秒`;
+    return `${Math.floor(m / 60)} 时 ${m % 60} 分`;
 }
