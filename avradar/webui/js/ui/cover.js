@@ -31,7 +31,9 @@ let patternPromise = null;
 
 /**
  * 读取封面文件名模板 cover.basename_pattern（默认 {num}）。
- * 进程内只请求一次；配置读取失败静默回退默认值
+ * 进程内只请求一次——配置变更需刷新页面后生效；读取失败静默回退默认值。
+ * 已知限制：模板仅替换 {num}，含其他变量（{title} 等）的模板渲染不出真实
+ * 文件名，探测必然 miss → 走番号占位块
  */
 export function coverPattern() {
     patternPromise ??= api.config.get()

@@ -47,12 +47,15 @@ let pageRecords = [];           // 当前页记录（"全选当页 success"用�
 let cardEls = new Map();        // key -> { card, checkbox }（勾选联动免整页重渲）
 let selected = new Set();       // 已勾选记录 key（dvdid || cid，与服务端一致）
 let recordsGen = 0;             // 渲染代数：过期响应不落 DOM
+let mountGen = 0;               // mount 代数：跨实例僵尸异步循环守卫
+                                // （unmount→remount 后仍在跑的循环/回包，据此识别并静默退出）
 let searchTimer = null;         // 搜索防抖句柄
 let unsubProgress = null;       // taskProgress 订阅退订句柄
 let lastTaskStatus = null;      // 检测 running→终态迁移
 let busy = false;               // 重试/批量操作防重入
 
 export function mount(container) {
+    mountGen++;                 // 新实例上线：旧实例的在途异步操作全部作废
     activePageTab = 'records';
     statusFilter = 'all';
     searchText = '';
@@ -73,6 +76,7 @@ export function mount(container) {
 }
 
 export function unmount() {
+    mountGen++;                 // 本实例下线：在途循环/回包按代数自弃
     unsubProgress?.();
     unsubProgress = null;
     clearTimeout(searchTimer);
@@ -156,8 +160,8 @@ async function refresh() {
     totalPages = Math.max(1, pg.total_pages || 1);
     stats = data?.statistics || stats;
 
-    // 批量移除后当前页可能越界：回退到新的末页重取一次
-    if (total > 0 && page > totalPages) {
+    // M6：批量移除后当前页可能越界（含整页删空 total=0 → totalPages 兜底 1），回拉重取
+    if (page > totalPages) {
         page = totalPages;
         refresh();
         return;
@@ -378,19 +382,24 @@ function goToPage(p) {
 async function retryRecord(r, btn) {
     const key = r.dvdid || r.cid;
     if (busy || !key || !r.files?.length) return;
+    const mg = mountGen;         // I2：跨实例守卫
     busy = true;
+    renderBatchBar();            // M3：busy 翻转即时反馈到批量按钮禁用态
     btn.disabled = true;
     btn.textContent = '重试中…';
     const reset = () => {
         busy = false;
+        renderBatchBar();
         if (btn.isConnected) {   // 列表未重渲时恢复按钮；已重渲则无所谓
             btn.disabled = false;
             btn.textContent = '重试';
         }
     };
+    const stale = () => !ui || mg !== mountGen;
     try {
         const root = parentDir(r.files[0]);
         const scan = await api.tasks.scan(root);
+        if (stale()) return;     // 页面已卸载/重挂：静默退出，不碰新实例状态
         const movies = scan?.movies || [];
         const movie = movies.find(m => key === m.dvdid || key === m.cid);
         if (!movie) {
@@ -399,9 +408,13 @@ async function retryRecord(r, btn) {
             return;
         }
         await api.tasks.start([movie], root);
+        if (stale()) return;     // 迟到回包不复位新实例的 busy
         toast(`已开始重试 ${key}`, 'success');
-        // 任务转终态时 onProgress 会自动刷新当前页，无需在此恢复按钮
+        // C1：成功发起后立即复位（运行中的重复重试由服务端拒绝、toast 转达）；
+        // 任务转终态时 onProgress 会再兜底清一次 busy 并刷新当前页
+        reset();
     } catch (e) {
+        if (stale()) return;     // 僵尸 catch：不动新实例状态
         toast('重试失败：' + api.errText(e), 'error');
         reset();
     }
@@ -428,10 +441,12 @@ function confirmDeleteFiles() {
 
 async function doDeleteFiles(keys) {
     if (busy) return;
+    const mg = mountGen;         // I2：跨实例守卫
     busy = true;
     renderBatchBar();
     try {
         const data = await api.scheduler.batchDeleteFiles(keys);
+        if (!ui || mg !== mountGen) return;   // 迟到回包不碰新实例状态
         const results = data?.results || [];
         const ok = results.filter(x => x.success).length;
         const failed = results.length - ok;
@@ -444,6 +459,7 @@ async function doDeleteFiles(keys) {
         busy = false;
         refresh();
     } catch (e) {
+        if (!ui || mg !== mountGen) return;
         busy = false;
         toast('删除失败：' + api.errText(e), 'error');
         renderBatchBar();
@@ -453,6 +469,7 @@ async function doDeleteFiles(keys) {
 /** 移除记录：逐项 deleteRecord（不动文件），聚合成功/失败数 toast */
 async function removeRecords() {
     if (busy || !selected.size) return;
+    const mg = mountGen;         // I2：跨实例守卫
     busy = true;
     renderBatchBar();
     const keys = [...selected];
@@ -466,6 +483,8 @@ async function removeRecords() {
         } catch {
             fail += 1;
         }
+        // 页面已换实例：中止剩余删除与收尾（新实例的 selected/busy/列表不受僵尸循环干扰）
+        if (!ui || mg !== mountGen) return;
     }
     toast(fail ? `移除完成：成功 ${ok}，失败 ${fail}` : `已移除 ${ok} 条记录`,
         fail ? 'warning' : 'success');
@@ -480,7 +499,9 @@ function onProgress(p) {
     if (!ui) return;
     const status = p?.status || null;
     if (lastTaskStatus === 'running' && TERMINAL.includes(status)) {
-        refresh();   // 任务转终态：当前页自动刷新（重试结果、批量期间的变更即时可见）
+        busy = false;        // C1 兜底：终态强制清 busy，任何路径遗漏都不会卡死按钮
+        renderBatchBar();
+        refresh();           // 任务转终态：当前页自动刷新（重试结果、批量期间的变更即时可见）
     }
     lastTaskStatus = status;
 }
