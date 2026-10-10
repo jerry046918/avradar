@@ -74,7 +74,7 @@ Access WebUI at `http://localhost:8080`
 ### Configuration (`avradar/config.py`)
 - Uses `confz` + Pydantic for configuration from `config.yml`
 - `Cfg` class is the singleton config accessor
-- Supports environment variables with `AVRADAR_` prefix (backward compat: `JAVSP_`) and CLI args with `-o` prefix
+- Supports environment variables with `AVRADAR_` prefix, nested keys via `__` (e.g. `AVRADAR_WEBUI__TOKEN`; backward compat: `JAVSP_`) and CLI args with `-o` prefix
 - `Cfg.reload()`: Clears singleton cache and reloads config from file
 - Key config classes: `Scanner`, `Network`, `Crawler`, `Summarizer`, `Translator`, `WebUIConfig`, `SchedulerConfig`
 
@@ -143,14 +143,14 @@ FastAPI-based web interface with:
 
 ## Configuration
 
-Edit `config.yml` to customize:
+The repo-root `config.yml` is the developer's personal runtime config (gitignored); `data/config.yml` is the tracked deployment template used by Docker and the WebUI config template. Customize:
 - `crawler.selection`: Which crawlers to use for different video types (normal, fc2, cid, getchu, gyutto)
 - `summarizer.path.output_folder_pattern`: Output directory naming pattern
 - `summarizer.path.basename_pattern`: File naming pattern
 - `summarizer.path.hard_link`: Use hard links instead of moving files
-- `translator.engine`: Translation service (google, bing, baidu, claude, openai)
+- `translator.engine`: Translation service (google, bing, baidu, claude, openai; claude engine has a configurable `model`, default `claude-haiku-4-5`)
 - `scheduler`: Scheduled scanning settings (enabled, interval_minutes, retry_failed)
-- `webui`: WebUI settings (host, port, auto_open_browser, media_dir)
+- `webui`: WebUI settings (host [default 127.0.0.1], port, auto_open_browser, token [unset = no auth])
 
 Variables for naming patterns: `{num}`, `{title}`, `{actress}`, `{date}`, `{year}`, `{label}`, `{genre}`, `{censor}`, etc.
 

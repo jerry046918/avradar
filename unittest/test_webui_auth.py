@@ -147,3 +147,27 @@ def test_mask_secrets_masks_keys_and_cookies():
     assert 'api_key' not in stripped['translator']['baidu']
     assert stripped['crawler_cookies']['javdb']['cookies'] == {}
 
+
+def test_config_template_is_schema_valid(client, no_token):
+    """WebUI 提供的配置模板必须能通过自身 schema 校验（B4）"""
+    import yaml
+    from avradar.config import Cfg
+    r = client.get('/api/config/template')
+    assert r.status_code == 200
+    template = yaml.safe_load(r.json()['template'])
+    Cfg.model_validate(template)
+
+
+def test_put_config_rejects_invalid(client, no_token, media_root, monkeypatch, tmp_path):
+    """PUT 非法配置必须被拒绝且不落盘（B19）"""
+    import yaml
+    from avradar.api import config as api_config
+    cfg_file = tmp_path / 'config.yml'
+    cfg_file.write_text('scanner:\n  input_directory: null\n', encoding='utf-8')
+    monkeypatch.setattr(api_config, 'get_config_path', lambda: str(cfg_file))
+    # 顶层塞一个 schema 外的非法结构（duration 非法值）
+    r = client.put('/api/config', json={'network': {'timeout': 'not-a-duration'}})
+    assert r.status_code == 400
+    # 原文件未被写坏
+    assert 'not-a-duration' not in cfg_file.read_text(encoding='utf-8')
+

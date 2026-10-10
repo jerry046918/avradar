@@ -18,13 +18,18 @@ import csv
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from avradar.web.base import *
-from avradar.config import cfg
+from avradar.config import Cfg, CrawlerID
+
+
+def _site_base(crawler: CrawlerID, fallback: str) -> str:
+    """取 proxy_free 配置的免代理地址，未配置时用爬虫模块的固定地址"""
+    return str(Cfg().network.proxy_free.get(crawler, fallback)).rstrip('/')
 
 
 def get_javbus_genre():
     """获取JavBus的genre各语言对照列表"""
     record = {}   # {id: [cn_url, zh_tw, ja, en]}
-    base_url = cfg.ProxyFree.javbus
+    base_url = _site_base(CrawlerID.javbus, 'https://www.javbus.com')
     subsite_urls = {
         'normal':     ['/genre', '/ja/genre', '/en/genre'],
         'uncensored': ['/uncensored/genre', '/ja/uncensored/genre', '/en/uncensored/genre'],
@@ -59,7 +64,7 @@ def get_javdb_genre():
     # JavDB的genre id有重复且各子站内的含义不同，但是'tags?c2=1'的形式不重复，所以可以合并成一个数据文件
     # FC2 部分的数据需要登录，待实现FC2的解析功能时一并添加
     record = {}
-    base_url = cfg.ProxyFree.javdb
+    base_url = _site_base(CrawlerID.javdb, 'https://javdb.com')
     subsite_urls = {
         'normal':     ['/tags?locale=zh', '/tags?locale=en'],
         'uncensored': ['/tags/uncensored?locale=zh', '/tags/uncensored?locale=en'],
@@ -93,34 +98,10 @@ def get_javdb_genre():
     return data
 
 
-def get_avsox_genre():
-    """获取AVSOX的genre各语言对照列表"""
-    record = {}
-    base_url = cfg.ProxyFree.avsox
-    languages = ['cn', 'tw', 'en', 'ja']
-    for lang in languages:
-        html = get_html(f'{base_url}/{lang}/genre')
-        genre_tags = html.xpath("//div[@class='row genre-box']/a")
-        for tag in genre_tags:
-            url = tag.get('href')
-            id = url.split('/')[-1]
-            name = tag.text.strip()
-            if id in record:
-                record[id].append(name)
-            else:
-                record[id] = [url, name]
-    data = {
-        'site_name': 'avsox',
-        'header': ['id', 'url', 'zh_cn', 'zh_tw', 'en', 'ja'],
-        'record': record
-    }
-    return data
-
-
 def get_javlib_genre():
     """获取JavLibrary的genre各语言对照列表"""
     record = {}
-    base_url = cfg.ProxyFree.javlib
+    base_url = _site_base(CrawlerID.javlib, 'https://www.javlibrary.com')
     languages = ['cn', 'tw', 'en', 'ja']
     for lang in languages:
         html = get_html(f'{base_url}/{lang}/genres.php')
@@ -157,4 +138,6 @@ def write_csv(data):
 
 
 if __name__ == "__main__":
-    write_csv(get_javlib_genre())
+    # genre_javbus.csv 与 genre_javdb.csv 被运行时加载；genre_javlib.csv 暂无加载方（javlib 不做 genre 归一化）
+    write_csv(get_javbus_genre())
+    write_csv(get_javdb_genre())

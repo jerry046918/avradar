@@ -106,11 +106,20 @@ async def update_config(config_data: dict):
                 else:
                     base[key] = value
 
-        deep_merge(existing_config, _strip_placeholders(config_data))
+        merged_config = dict(existing_config)
+        deep_merge(merged_config, _strip_placeholders(config_data))
+
+        # 写盘前先过 schema 校验，杜绝一次错误提交把配置文件写坏
+        try:
+            from pydantic import ValidationError
+            from avradar.config import Cfg as _Cfg
+            _Cfg.model_validate(merged_config)
+        except ValidationError as e:
+            raise HTTPException(status_code=400, detail=f"配置校验失败，已拒绝写入: {e}")
 
         # 写回配置文件
         with open(config_path, 'w', encoding='utf-8') as f:
-            yaml.dump(existing_config, f, allow_unicode=True, default_flow_style=False)
+            yaml.dump(merged_config, f, allow_unicode=True, default_flow_style=False)
 
         # 清除配置单例缓存，强制下次调用Cfg()时重新加载
         Cfg.confz_instance = None
@@ -119,6 +128,8 @@ async def update_config(config_data: dict):
             "success": True,
             "message": "配置已更新并生效"
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception(f"更新配置失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -231,7 +242,7 @@ scanner:
 network:
   proxy_server: null  # 代理服务器地址
   retry: 3
-  timeout: 30s
+  timeout: PT30S  # ISO 8601 时长
   proxy_free: {}
 
 crawler:
@@ -254,7 +265,7 @@ crawler:
     - actress
   hardworking: false
   respect_site_avid: true
-  sleep_after_scraping: 0s
+  sleep_after_scraping: PT0S  # ISO 8601 时长
   use_javdb_cover: "fallback"
   normalize_actress_name: false
 
@@ -263,12 +274,20 @@ summarizer:
   default:
     title: "未知影片"
     actress: "未知"
+    series: "未知系列"
+    director: "未知"
+    producer: "未知制作商"
+    publisher: "未知发行商"
+  censor_options_representation:
+    - "有码"
+    - "无码"  # [0]=有码, [1]=无码
   path:
     output_folder_pattern: "output/{num}"
     basename_pattern: "{num}"
     length_maximum: 200
     length_by_byte: false
     max_actress_count: 10
+    name_max_length: 255
     hard_link: false
   title:
     remove_trailing_actor_name: false
@@ -281,11 +300,14 @@ summarizer:
     basename_pattern: "{num}"
     highres: true
     add_label: true
+    crop:
+      engine: null  # 人脸识别裁剪引擎，null=不裁剪
+      on_id_pattern: []
   fanart:
     basename_pattern: "{num}-fanart"
   extra_fanarts:
     enabled: false
-    scrap_interval: 1s
+    scrap_interval: PT1S  # ISO 8601 时长
 
 translator:
   engine: null  # 翻译引擎，null表示不翻译
@@ -301,7 +323,7 @@ other:
 webui:
   host: "127.0.0.1"
   port: 8080
-  auto_open_browser: true
+  auto_open_browser: false
 
 crawler_cookies: {}
 """

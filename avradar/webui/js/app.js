@@ -611,6 +611,28 @@ function initHistoryPage() {
         clearExecLogsBtn.addEventListener('click', clearExecutionLogs);
     }
 
+    // 立即扫描一次（触发定时任务的手动执行入口）
+    const triggerScanBtn = document.getElementById('trigger-scan-now');
+    if (triggerScanBtn) {
+        triggerScanBtn.addEventListener('click', async () => {
+            if (!confirm('立即按当前输入目录扫描并刮削一次？')) return;
+            triggerScanBtn.disabled = true;
+            try {
+                const result = await API.scheduler.trigger();
+                if (result.success) {
+                    showToast(result.message || '已触发扫描', 'success');
+                    setTimeout(loadExecutionLogs, 2000);
+                } else {
+                    showToast(result.message || '触发失败', 'error');
+                }
+            } catch (error) {
+                showToast(`触发失败: ${error.message}`, 'error');
+            } finally {
+                triggerScanBtn.disabled = false;
+            }
+        });
+    }
+
     // 初始加载
     loadHistoryRecords();
     loadHistoryStatistics();
@@ -977,6 +999,7 @@ async function loadExecutionLogs() {
     if (!container) return;
 
     container.innerHTML = '<div class="loading">加载中...</div>';
+    loadExecutionLogStats();
 
     try {
         const result = await API.scheduler.getLogs(
@@ -990,6 +1013,28 @@ async function loadExecutionLogs() {
         }
     } catch (error) {
         container.innerHTML = `<div class="error">加载失败: ${error.message}</div>`;
+    }
+}
+
+/**
+ * 加载执行日志统计（总执行/成功/失败次数）
+ */
+async function loadExecutionLogStats() {
+    const el = document.getElementById('execution-log-stats');
+    if (!el) return;
+    try {
+        const result = await API.scheduler.getLogsStatistics();
+        if (result.success) {
+            const s = result.statistics;
+            const values = el.querySelectorAll('strong');
+            if (values.length >= 3) {
+                values[0].textContent = s.total_runs ?? 0;
+                values[1].textContent = s.success_runs ?? 0;
+                values[2].textContent = s.failed_runs ?? 0;
+            }
+        }
+    } catch (e) {
+        // 统计卡加载失败不打扰主列表
     }
 }
 
@@ -1305,9 +1350,32 @@ function updateTaskButtons(running) {
 function initWebSocket() {
     wsClient.on('progress', handleProgress);
 
+    // WS 断连期间降级为 HTTP 轮询进度，避免进度界面卡死
+    let pollTimer = null;
+    const startPolling = () => {
+        if (pollTimer) return;
+        pollTimer = setInterval(async () => {
+            try {
+                const result = await API.tasks.getProgress();
+                if (result.success) {
+                    handleProgress({ data: result.progress });
+                }
+            } catch (e) { /* 断线期间的轮询失败忽略，等下一轮 */ }
+        }, 3000);
+    };
+    const stopPolling = () => {
+        if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+        }
+    };
+
     wsClient.on('ws-status', (e) => {
-        if (!e.connected) {
-            showToast('WebSocket 连接断开，正在重连...', 'warning');
+        if (e.connected) {
+            stopPolling();
+        } else {
+            showToast('WebSocket 连接断开，已切换为 HTTP 轮询进度', 'warning');
+            startPolling();
         }
     });
 
