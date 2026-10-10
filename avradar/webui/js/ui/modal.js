@@ -19,8 +19,11 @@ let closedByPop = false;
  * @param {Node|string} [opts.body] 内容
  * @param {Array<{label:string,onClick?:Function,className?:string}>} [opts.actions]
  *   底部按钮；onClick 返回 false 可阻止自动关闭
+ * @param {boolean} [opts.noHistory] 不压 history 条目（适用于打开前后发生过 hash
+ *   导航的场景，如路由离开确认——关闭时的 history.back() 会与导航方留下的
+ *   hash 状态互相干扰）
  */
-export function openModal({ title = '', body = null, actions = [] } = {}) {
+export function openModal({ title = '', body = null, actions = [], noHistory = false } = {}) {
   closeModal();
 
   const panel = el('div', { className: 'modal-panel' },
@@ -41,11 +44,13 @@ export function openModal({ title = '', body = null, actions = [] } = {}) {
   keyHandler = e => { if (e.key === 'Escape') closeModal(); };
   document.addEventListener('keydown', keyHandler);
 
-  // 手机返回键语义：压入一条历史，back 触发 popstate 即关闭
-  history.pushState({ [STATE_KEY]: true }, '');
-  closedByPop = false;
-  popHandler = () => { closedByPop = true; closeModal(); };
-  window.addEventListener('popstate', popHandler);
+  // 手机返回键语义：压入一条历史，back 触发 popstate 即关闭（noHistory 跳过）
+  if (!noHistory) {
+    history.pushState({ [STATE_KEY]: true }, '');
+    closedByPop = false;
+    popHandler = () => { closedByPop = true; closeModal(); };
+    window.addEventListener('popstate', popHandler);
+  }
 
   document.getElementById('modal-root').append(overlay);
   return overlay;

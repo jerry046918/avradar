@@ -815,6 +815,221 @@
     }
 }
 
+/* ==================== 爬虫页 ==================== */
+
+.crw {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.crw .card {
+    margin-bottom: 0;   /* 间距交给 .crw 的 gap */
+}
+
+/* .badge 的 display:inline-block 会压过 [hidden] 的 UA 样式，显式恢复 */
+.crw [hidden] {
+    display: none !important;
+}
+
+/* ---- 说明 + 操作条 ---- */
+.crw-intro p {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.crw-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    margin-top: var(--space-4);
+}
+
+/* ---- 分组卡片 ---- */
+.crw-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+}
+
+.crw-group-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
+.crw-group-head h2 {
+    font-size: var(--fs-lg);
+}
+
+.crw-group-count {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.crw-group-sub {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    margin: 2px 0 var(--space-3);
+}
+
+.crw-warn {
+    font-size: var(--fs-xs);
+    color: var(--warning);
+    background: rgba(245, 158, 11, 0.12);
+    border-radius: var(--radius-input);
+    padding: var(--space-1) var(--space-2);
+    margin-bottom: var(--space-2);
+}
+
+/* ---- 组内行 ---- */
+.crw-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.crw-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-input);
+}
+
+.crw-row:hover {
+    background: var(--surface-2);
+}
+
+/* 未启用爬虫：整行置灰（可勾选启用，无排序按钮） */
+.crw-row.off {
+    opacity: 0.55;
+}
+
+.crw-row.off .crw-name {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+.crw-idx {
+    flex: none;
+    width: 18px;
+    text-align: right;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.crw-move {
+    flex: none;
+    width: 26px;
+    padding: 2px 0;
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+}
+
+/* 未启用行的排序占位：占位不占交互 */
+.crw-move.ph {
+    visibility: hidden;
+}
+
+.crw-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    cursor: pointer;
+}
+
+.crw-toggle input {
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    accent-color: var(--accent);
+}
+
+.crw-name {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* 测试结果位：预留宽度防徽章出现时行内抖动 */
+.crw-test {
+    min-width: 72px;
+    text-align: center;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+}
+
+.crw-row-actions {
+    margin-left: auto;   /* 测试/Cookie 按钮推到行尾 */
+    display: flex;
+    gap: var(--space-2);
+}
+
+.crw-mini-btn {
+    padding: 3px var(--space-3);
+    font-size: var(--fs-xs);
+}
+
+/* ---- Cookie 模态 ---- */
+.crw-cookie-hint {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    margin-bottom: var(--space-3);
+}
+
+.crw-cookie-ta {
+    display: block;
+    width: 100%;
+    min-height: 180px;
+    resize: vertical;
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    font-size: var(--fs-sm);
+}
+
+.crw-cookie-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+/* ---- 通用小件 ---- */
+.crw-muted {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.crw-loading {
+    padding: var(--space-8) 0;
+    text-align: center;
+}
+
+.crw-err {
+    font-size: var(--fs-sm);
+    color: var(--danger);
+    overflow-wrap: anywhere;
+}
+
+/* 手机：分组单列、行内按钮随行换行 */
+@media (max-width: 768px) {
+    .crw-groups {
+        grid-template-columns: 1fr;
+    }
+
+    .crw-row-actions {
+        margin-left: 0;
+    }
+}
+
 /* ---- 旧版页主题恢复（迁移期；Task 12 随 legacy.css 一并移除） ---- */
 /* legacy.css 是浅色体系，文字依赖 body 继承；全局深色 token 把 body 文字压成近白，
    而旧版多数浅色面（header/crawler-card/stat-item/modal-content 等）未被新 CSS 覆盖，

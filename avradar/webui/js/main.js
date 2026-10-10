@@ -14,16 +14,30 @@ const routes = {
   legacy:    () => import('./pages/legacy.js'),
 };
 let active = null;
+let activeName = '';
 let navSeq = 0;   // 过期完成守卫：快速切 hash 时动态 import 乱序完成不挂错页
 async function route() {
   const seq = ++navSeq;
   const name = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'dashboard';
+  // 脏页离开确认：页面可导出 beforeLeave()（false / Promise<false> = 留在原页）。
+  // 同名重挂载也会丢页面状态，故一并询问，由页面按脏状态自行秒过
+  if (active?.beforeLeave) {
+    let ok = true;
+    try { ok = await active.beforeLeave(); } catch { ok = true; }
+    if (seq !== navSeq) return;   // 等待确认期间又有新导航，本次作废
+    if (ok === false) {
+      // 否决：URL 回写为原页 hash；replaceState 不触发 hashchange，避免二次路由
+      history.replaceState(null, '', `#/${activeName}`);
+      return;
+    }
+  }
   const mod = await (routes[name] || routes.dashboard)();
   if (seq !== navSeq) return;   // 已有更新的导航，丢弃本次
   const main = document.getElementById('main');
   if (active?.unmount) active.unmount();
   main.replaceChildren();
   active = mod;
+  activeName = name;
   mod.mount(main);
   // 高亮作用域限定骨架导航：旧版页内部也有 data-tab 按钮，由旧 app.js 自管
   document.querySelectorAll('.topbar [data-tab], .tabbar [data-tab]').forEach(b =>
