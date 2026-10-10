@@ -1,6 +1,6 @@
 /* 组件层：全部页面复用的通用组件。类名清单：
    .card .badge(.ok/.fail/.pending/.skip) .btn(.primary/.danger/.ghost)
-   .modal-overlay/.modal-panel（避开旧版 .modal 的 display:none 冲突）
+   .modal-overlay/.modal-panel
    #toast-container/.toast(.success/.error/.info) .progress/.progress-fill
    .empty-state .topbar/.nav-btn .tabbar .data-table */
 
