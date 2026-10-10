@@ -1,5 +1,353 @@
 /* 页面层：各页专属样式由后续 Task 填充 */
 
+/* ==================== 仪表盘页 ==================== */
+
+.dash {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+.dash .card {
+    margin-bottom: 0;   /* 间距交给 .dash 的 gap，避免与卡片自带 margin 叠加 */
+}
+
+/* ---- 1. 状态卡行 ---- */
+.dash-cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-4);
+}
+
+.dash-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.dash-card-label {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.dash-card-value {
+    font-size: var(--fs-xl);
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.dash-card-sub {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.dash-num.ok { color: var(--success); }
+.dash-num.fail { color: var(--danger); }
+
+.dash-sep {
+    font-size: var(--fs-md);
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+/* ---- 2. 进行中任务卡 ---- */
+.dash-task-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-3);
+}
+
+.dash-task-head h2 { font-size: var(--fs-lg); }
+
+.dash-task-count {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.dash-progress { margin-top: var(--space-2); }
+
+.dash-cur { margin-top: var(--space-4); }
+
+.dash-cur-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-2);
+}
+
+.dash-cur-id { font-weight: 600; }
+.dash-cur-step { font-size: var(--fs-sm); color: var(--text-muted); }
+
+.dash-crawlers {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dash-crawler-row {
+    display: grid;
+    grid-template-columns: minmax(72px, auto) auto 1fr;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 6px var(--space-3);
+    background: var(--surface-2);
+    border-radius: var(--radius-input);
+    font-size: var(--fs-sm);
+}
+
+.dash-crawler-name { font-weight: 600; }
+
+.dash-crawler-detail {
+    color: var(--danger);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+}
+
+/* 徽章 running 专属色 + 内嵌转圈 */
+.badge.running {
+    background: rgba(245, 158, 11, 0.15);
+    color: var(--warning);
+    display: inline-flex;
+    align-items: center;
+}
+
+.spinner {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    border: 2px solid rgba(245, 158, 11, 0.25);
+    border-top-color: var(--warning);
+    border-radius: 50%;
+    animation: dash-spin 0.8s linear infinite;
+}
+
+@keyframes dash-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ---- 3. 最近刮削记录 ---- */
+.dash-section h2 {
+    font-size: var(--fs-lg);
+    margin-bottom: var(--space-3);
+}
+
+.dash-records {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: var(--space-3);
+}
+
+.dash-records-empty {
+    grid-column: 1 / -1;
+    min-height: 120px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-card);
+}
+
+.dash-record {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    overflow: hidden;
+}
+
+.dash-cover {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 3 / 2;
+    background: var(--surface-2);
+    overflow: hidden;
+}
+
+.dash-cover-ph {
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    padding: 0 var(--space-2);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.dash-cover-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.dash-record-info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.dash-record-num {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.dash-record-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;   /* 窄轨道下时间戳换行而非被裁切 */
+}
+
+.dash-record-time {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+/* ---- 4. 扫描 CTA ---- */
+.dash-cta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-8) var(--space-6);
+    text-align: center;
+}
+
+.dash-scan-btn {
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    padding: var(--space-3) var(--space-8);
+}
+
+.dash-cta-sub {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+/* ---- 扫描模态（目录浏览 / 确认） ---- */
+.scan-path {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    font-size: var(--fs-sm);
+    margin-bottom: var(--space-3);
+}
+
+.scan-path code {
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: var(--radius-input);
+    overflow-wrap: anywhere;
+}
+
+.scan-dir-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 320px;
+    overflow-y: auto;
+    margin-bottom: var(--space-4);
+}
+
+.dir-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    text-align: left;
+    background: var(--surface-2);
+    border: 1px solid transparent;
+    border-radius: var(--radius-input);
+    padding: var(--space-2) var(--space-3);
+}
+
+.dir-row:hover {
+    border-color: var(--accent);
+}
+
+.dir-row.parent {
+    background: transparent;
+    color: var(--text-muted);
+}
+
+.dir-icon {
+    flex: none;
+    color: var(--text-muted);
+}
+
+.dir-name {
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+
+.dir-open {
+    flex: none;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+}
+
+.scan-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.scan-field-label {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    margin-bottom: 4px;
+}
+
+.scan-path-value {
+    display: block;
+    background: var(--surface-2);
+    border-radius: var(--radius-input);
+    padding: var(--space-2) var(--space-3);
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
+}
+
+.scan-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+/* ---- 通用小件 ---- */
+.dash-muted {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.dash-error {
+    font-size: var(--fs-sm);
+    color: var(--danger);
+    overflow-wrap: anywhere;
+    margin-top: var(--space-2);
+}
+
+.dash-link {
+    display: inline-block;
+    margin-top: var(--space-3);
+    font-size: var(--fs-sm);
+}
+
+/* 手机：状态卡纵向堆叠 */
+@media (max-width: 768px) {
+    .dash-cards {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* ---- 旧版页主题恢复（迁移期；Task 12 随 legacy.css 一并移除） ---- */
 /* legacy.css 是浅色体系，文字依赖 body 继承；全局深色 token 把 body 文字压成近白，
    而旧版多数浅色面（header/crawler-card/stat-item/modal-content 等）未被新 CSS 覆盖，

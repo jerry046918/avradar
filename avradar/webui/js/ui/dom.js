@@ -60,4 +60,11 @@ export const fmt = {
   time(ts) { return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }); },
   /** 时间戳/Date -> YYYY-MM-DD */
   date(ts) { return new Date(ts).toLocaleDateString('zh-CN'); },
+  /** 时间戳/Date/ISO 串 -> YYYY-MM-DD HH:mm（无法解析返回 — ） */
+  datetime(v) {
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return '—';
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  },
 };
