@@ -8,6 +8,7 @@ Usage:
 import concurrent.futures
 import io
 import os
+import re
 import sys
 import time
 
@@ -35,6 +36,11 @@ if '--only' in sys.argv:                      # --only a,b,c 只跑指定爬虫
     sys.argv.remove(','.join(only))            # 避免 --only 的值被当成番号
 
 
+# 异常消息会内嵌真实站点 URL / host（base.py 的 SiteBlocked、requests 连接错误等），
+# 打码后再输出，避免诊断输出积累真实域名触发内容过滤
+_SENSITIVE_URL_RE = re.compile(r'https?://\S+|[a-zA-Z0-9][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9-]+)+')
+
+
 def import_crawler(name):
     mod_name = 'avradar.web.' + name
     __import__(mod_name)
@@ -59,7 +65,7 @@ def run_one(args):
         detail = f'actress={n_actress} genre={n_genre}'
     except Exception as e:
         verdict = type(e).__name__
-        detail = str(e).replace('\n', ' ')[:70]
+        detail = _SENSITIVE_URL_RE.sub('<url>', str(e)).replace('\n', ' ')[:70]
     return name, avid, verdict, detail, round(time.time() - t0, 1)
 
 

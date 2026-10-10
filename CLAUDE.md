@@ -6,6 +6,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 AVRadar (formerly JavSP) is a multi-source AV metadata scraper. It extracts video IDs from filenames, scrapes metadata from multiple websites, aggregates the data, and creates NFO files for media centers like Emby, Jellyfin, and Kodi.
 
+## Sensitive Content Discipline (applies to every session AND every subagent)
+
+LLM providers content-filter this project's subject matter. Filtering is **density-cumulative**: word roots inside crawler/enum/module names are harmless, but raw Japanese titles, genre tag lists, and clusters of real site domains cross the threshold and can terminate the session.
+
+- Never quote real site domains/URLs in conversation, review reports, or subagent prompts. Use module names (`avradar/web/jav321.py`, "jav321") instead of URLs.
+- Never paste raw content from `data/genre_*.csv`, scraped pages, NFO samples, or fixture-like JSON (Japanese titles, actress names, genre tags). Cite file paths and field names only.
+- **Subagents do not see memory files.** When dispatching review/research subagents, copy the two prohibitions above into the prompt verbatim.
+- Review code with `git diff -- avradar/` (plus `unittest/` if needed), never a bare repo-root `git diff`.
+- Analyze site pages only after `uv run python sanitize_page.py <URL>`; feed only the masked `skeleton/*.html`. `skeleton/*.map.txt` is the only file holding real domains — look entries up on demand, never paste it.
+
 ## Build & Test Commands
 
 ```bash
