@@ -168,7 +168,7 @@ def entry():
     print(f"配置文件路径: {config_file}")
 
     if not os.path.exists(config_file):
-        print(f"配置文件不存在，正在创建默认配置...")
+        print("配置文件不存在，正在创建默认配置...")
         create_default_config(config_file)
     else:
         print(f"使用现有配置文件: {config_file}")
@@ -188,7 +188,7 @@ def entry():
     port = webui_cfg.port
     url = f"http://{host}:{port}"
 
-    print(f"AVRadar WebUI 启动中...")
+    print("AVRadar WebUI 启动中...")
     print(f"访问地址: {url}")
 
     # 自动打开浏览器
@@ -209,144 +209,18 @@ def entry():
 
 
 def create_default_config(config_path: str):
-    """创建默认配置文件"""
-    # 获取媒体目录（支持环境变量覆盖）
+    """创建默认配置文件（模板：data/config.default.yml，{media_dir} 占位符替换）"""
     media_dir = os.environ.get('AVRADAR_MEDIA_DIR') or os.environ.get('JAVSP_MEDIA_DIR', '/app/media')
-
-    try:
-        # 确保目录存在
-        config_dir = os.path.dirname(config_path)
-        if config_dir:
-            os.makedirs(config_dir, exist_ok=True)
-            logger.info(f"配置目录已就绪: {config_dir}")
-    except Exception as e:
-        logger.error(f"创建配置目录失败: {e}")
-        raise
-
-    default_config = f"""# AVRadar 默认配置文件
-# 详细配置说明请参考: https://github.com/jerry046918/avradar
-
-scanner:
-  input_directory: null
-  filename_extensions:
-    - mp4
-    - avi
-    - mkv
-    - wmv
-    - mov
-    - flv
-    - iso
-  ignored_folder_name_pattern:
-    - ".unwanted"
-    - ".ignore"
-    - "@Recycle"
-    - "#回收站"
-  ignored_id_pattern: []
-  minimum_size: 50MB
-  skip_nfo_dir: false
-  manual: false
-
-network:
-  proxy_server: null
-  retry: 3
-  timeout: PT30S
-  proxy_free: {{}}
-
-crawler:
-  selection:
-    normal:
-      - mgstage
-      - prestige
-      - jav321
-      - airav
-      - avwiki
-    fc2:
-      - fc2
-      - fc2ppvdb
-    cid: []
-    getchu:
-      - dl_getchu
-    gyutto:
-      - gyutto
-  required_keys:
-    - title
-    - actress
-  hardworking: false
-  respect_site_avid: true
-  sleep_after_scraping: PT0S
-  use_javdb_cover: "fallback"
-  normalize_actress_name: false
-
-summarizer:
-  move_files: true
-  default:
-    title: "未知影片"
-    actress: "未知"
-    series: ""
-    director: ""
-    producer: ""
-    publisher: ""
-  censor_options_representation: []
-  title:
-    remove_trailing_actor_name: false
-  path:
-    output_folder_pattern: "{media_dir}/output/{{num}}"
-    basename_pattern: "{{num}}"
-    length_maximum: 200
-    length_by_byte: false
-    max_actress_count: 10
-    hard_link: false
-  nfo:
-    basename_pattern: "{{num}}"
-    title_pattern: "{{title}}"
-    custom_genres_fields: []
-    custom_tags_fields: []
-  cover:
-    basename_pattern: "{{num}}"
-    highres: true
-    add_label: true
-    crop:
-      engine: null
-      on_id_pattern: []
-  fanart:
-    basename_pattern: "{{num}}-fanart"
-  extra_fanarts:
-    enabled: false
-    scrap_interval: PT1S
-
-translator:
-  engine: null
-  fields:
-    title: true
-    plot: true
-
-other:
-  interactive: false
-  check_update: false
-  auto_update: false
-
-webui:
-  host: 127.0.0.1
-  port: 8080
-  auto_open_browser: false
-  # 访问令牌：设置后 WebUI 所有 API 与 WebSocket 均要求携带；留空 = 不鉴权
-  # token: "change-me"
-
-scheduler:
-  enabled: false
-  interval_minutes: 30
-  retry_failed: true
-
-crawler_cookies: {{}}
-"""
-
-    try:
-        with open(config_path, 'w', encoding='utf-8') as f:
-            f.write(default_config)
-        logger.info(f"已创建默认配置文件: {config_path}")
-    except Exception as e:
-        logger.error(f"写入配置文件失败: {e}")
-        raise
+    template_file = resource_path('data/config.default.yml')
+    with open(template_file, 'r', encoding='utf-8') as f:
+        template = f.read()
+    config_dir = os.path.dirname(config_path)
+    if config_dir:
+        os.makedirs(config_dir, exist_ok=True)
+        logger.info(f"配置目录已就绪: {config_dir}")
+    with open(config_path, 'w', encoding='utf-8') as f:
+        f.write(template.replace('{media_dir}', media_dir))
+    logger.info(f"已创建默认配置文件: {config_path}")
 
 
 if __name__ == "__main__":
