@@ -808,7 +808,9 @@ def get_pic_path(fanart_path, url):
     # 判断 url 是否带？后面的参数
     if '?' in pic_extend:
         pic_extend = pic_extend.split('?')[0]
-        
+    # 扩展名白名单：站点返回的 URL 不可信，防止构造写往 save_dir 之外的路径
+    if pic_extend.lower() not in ('jpg', 'jpeg', 'png', 'webp', 'gif'):
+        pic_extend = 'jpg'
     pic_path = fanart_base + "." + pic_extend
     return pic_path
 

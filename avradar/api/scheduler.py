@@ -88,27 +88,72 @@ class ScanResultSnapshot:
         self.files = files
 
 
+def _output_root() -> str:
+    """解析输出根目录：取 output_folder_pattern 中第一个模板变量之前的静态前缀"""
+    try:
+        cfg = Cfg()
+        import re
+        pattern = str(cfg.summarizer.path.output_folder_pattern)
+        static_prefix = re.split(r'\{[^}]+\}', pattern)[0]
+        return os.path.normpath(static_prefix)
+    except Exception:
+        return ''
+
+
+def _delete_allowed_roots() -> list:
+    """允许删除操作发生的根目录集合（输入目录、媒体目录、输出根）"""
+    roots = []
+    try:
+        cfg = Cfg()
+        if cfg.scanner.input_directory:
+            roots.append(str(cfg.scanner.input_directory))
+    except Exception:
+        pass
+    roots.append(os.environ.get('AVRADAR_MEDIA_DIR') or os.environ.get('JAVSP_MEDIA_DIR', '/app/media'))
+    output_root = _output_root()
+    if output_root:
+        roots.append(output_root)
+    allowed = []
+    for r in roots:
+        try:
+            resolved = str(pathlib.Path(os.path.abspath(r)).resolve())
+            # 排除根目录/当前目录这类过宽的边界
+            if resolved not in ('', '/', '\\') and len(pathlib.PurePath(resolved).parts) > 1:
+                allowed.append(resolved)
+        except Exception:
+            continue
+    return allowed
+
+
+def _within_any_root(path: str, roots: list) -> bool:
+    """判断路径是否位于任一允许的根目录内（根与路径都解析后比较）"""
+    try:
+        p = pathlib.Path(os.path.abspath(path)).resolve()
+    except Exception:
+        return False
+    for r in roots:
+        try:
+            p.relative_to(pathlib.Path(os.path.abspath(r)).resolve())
+        except ValueError:
+            continue
+        return True
+    return False
+
+
 def _is_safe_to_delete_dir(path: str) -> bool:
-    """验证路径是否安全删除"""
+    """验证路径是否安全删除：绝对路径、组件数>1、且位于允许的根目录内"""
     if not path or not os.path.isabs(path):
         return False
     parts = pathlib.PurePath(path).parts
     if len(parts) <= 1:
         return False
-    return True
+    return _within_any_root(path, _delete_allowed_roots())
 
 
 def _cleanup_empty_parents(deleted_path: str):
     """递归删除空的父目录，直到输出根目录为止"""
-    try:
-        cfg = Cfg()
-        # 解析输出根目录：取 output_folder_pattern 中最后一个模板变量之前的部分
-        pattern = str(cfg.summarizer.path.output_folder_pattern)
-        # 格式化为实际路径（用空值替换模板变量）
-        import re
-        static_prefix = re.split(r'\{[^}]+\}', pattern)[0]
-        output_root = os.path.normpath(static_prefix)
-    except Exception:
+    output_root = _output_root()
+    if not output_root:
         return
 
     if not output_root or not os.path.isdir(output_root):
@@ -326,6 +371,9 @@ async def batch_delete_files(request: BatchDeleteFilesRequest):
                     files=list(record.files),
                 )
 
+    # 删除操作只允许发生在 输入目录/媒体目录/输出根 内
+    delete_roots = _delete_allowed_roots()
+
     for key in request.keys:
         record = snapshot.get(key)
         if not record:
@@ -353,12 +401,16 @@ async def batch_delete_files(request: BatchDeleteFilesRequest):
 
         # Delete source files
         for f in record.files:
-            if os.path.isfile(f):
-                try:
-                    os.remove(f)
-                    deleted_files.append(f)
-                except Exception as e:
-                    errors.append(f"删除源文件失败 {f}: {e}")
+            if not os.path.isfile(f):
+                continue
+            if not _within_any_root(f, delete_roots):
+                errors.append(f"源文件不在允许的目录内，跳过: {f}")
+                continue
+            try:
+                os.remove(f)
+                deleted_files.append(f)
+            except Exception as e:
+                errors.append(f"删除源文件失败 {f}: {e}")
 
         keys_to_remove.append(key)
 

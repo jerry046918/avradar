@@ -37,12 +37,43 @@ class ConfigResponse(BaseModel):
     message: str = ""
 
 
+SECRET_PLACEHOLDER = "******"
+_SECRET_KEYS = {'api_key', 'app_id', 'appid', 'app_secret', 'secret_key'}
+
+
+def _mask_secrets(node):
+    """递归脱敏：密钥类字段与 cookie 值替换为占位符（GET /api/config 响应用）"""
+    if isinstance(node, dict):
+        masked = {}
+        for k, v in node.items():
+            if k in _SECRET_KEYS and v:
+                masked[k] = SECRET_PLACEHOLDER
+            elif k == 'cookies' and isinstance(v, dict) and v:
+                masked[k] = {name: SECRET_PLACEHOLDER for name in v}
+            else:
+                masked[k] = _mask_secrets(v)
+        return masked
+    if isinstance(node, list):
+        return [_mask_secrets(i) for i in node]
+    return node
+
+
+def _strip_placeholders(node):
+    """删除与脱敏占位符相同的值（PUT 回传时保持原值不变）"""
+    if isinstance(node, dict):
+        return {k: _strip_placeholders(v) for k, v in node.items()
+                if v != SECRET_PLACEHOLDER}
+    if isinstance(node, list):
+        return [_strip_placeholders(i) for i in node if i != SECRET_PLACEHOLDER]
+    return node
+
+
 @router.get("")
 async def get_config():
-    """获取当前配置"""
+    """获取当前配置（敏感字段已脱敏）"""
     try:
         cfg = Cfg()
-        config_dict = cfg.model_dump(mode='json')
+        config_dict = _mask_secrets(cfg.model_dump(mode='json'))
         return {
             "success": True,
             "config": config_dict
@@ -75,7 +106,7 @@ async def update_config(config_data: dict):
                 else:
                     base[key] = value
 
-        deep_merge(existing_config, config_data)
+        deep_merge(existing_config, _strip_placeholders(config_data))
 
         # 写回配置文件
         with open(config_path, 'w', encoding='utf-8') as f:

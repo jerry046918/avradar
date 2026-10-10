@@ -1,4 +1,5 @@
 """爬虫管理相关的 API 路由"""
+import os
 import logging
 import asyncio
 from typing import Dict
@@ -118,9 +119,12 @@ async def get_crawler_cookies(crawler_id: str):
         else:
             cookies = {}
 
+        # 不回传明文 cookie（登录态凭据），只返回字段名与占位值
         return {
             "success": True,
-            "cookies": cookies
+            "set": bool(cookies),
+            "cookie_count": len(cookies),
+            "cookies": {name: "******" for name in cookies}
         }
     except HTTPException:
         raise
@@ -131,22 +135,34 @@ async def get_crawler_cookies(crawler_id: str):
 
 @router.put("/{crawler_id}/cookies")
 async def set_crawler_cookies(crawler_id: str, data: CookiesUpdate):
-    """设置爬虫的Cookie配置"""
+    """设置爬虫的Cookie配置（并持久化到配置文件）"""
     try:
         if crawler_id not in [c.value for c in CrawlerID]:
             raise HTTPException(status_code=404, detail=f"未知的爬虫: {crawler_id}")
 
-        # 更新配置（注意：这里需要在内存中更新，但持久化需要保存配置文件）
-        cfg = Cfg()
-        crawler_enum = CrawlerID(crawler_id)
+        # GET 返回的占位值视为"用户未修改该项"，过滤后不覆盖原值
+        cleaned = {k: v for k, v in data.cookies.items() if v != "******"}
 
-        # 更新内存中的配置
-        from avradar.config import CrawlerCookies
-        cfg.crawler_cookies[crawler_enum] = CrawlerCookies(cookies=data.cookies)
+        # 持久化到配置文件
+        import yaml
+        from avradar.api.config import get_config_path
+        config_path = get_config_path()
+        if os.path.exists(config_path):
+            with open(config_path, 'r', encoding='utf-8') as f:
+                existing_config = yaml.safe_load(f) or {}
+        else:
+            existing_config = {}
+        existing_config.setdefault('crawler_cookies', {})[crawler_id] = {'cookies': cleaned}
+        with open(config_path, 'w', encoding='utf-8') as f:
+            yaml.dump(existing_config, f, allow_unicode=True, default_flow_style=False)
+
+        # 重新加载配置单例，使内存态与文件一致
+        Cfg.confz_instance = None
+        Cfg()
 
         return {
             "success": True,
-            "message": f"已更新 {crawler_id} 的Cookie配置"
+            "message": f"已更新并保存 {crawler_id} 的Cookie配置"
         }
     except HTTPException:
         raise

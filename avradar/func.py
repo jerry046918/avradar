@@ -6,9 +6,7 @@ import re
 import sys
 import time
 import shutil
-import zipfile
 import logging
-import subprocess
 import platform
 from datetime import datetime
 from packaging import version
@@ -92,7 +90,8 @@ def shutdown(timeout=120):
             time.sleep(1)
         logger.info('整理完成，自动关机')
         #TODO: 当前仅支持Windows平台
-        os.system('shutdown -s')
+        import subprocess
+        subprocess.run(['shutdown', '/s'], shell=False, check=False)
     except KeyboardInterrupt:
         return
 
@@ -228,47 +227,8 @@ def check_update(allow_check=True, auto_update=True):
             print_header(titles, changelog)
         except:
             print_header(titles)
-        # 尝试自动更新
-        if auto_update:
-            try:
-                logger.info('尝试自动更新到新版本: ' + latest_version + " （按'Ctrl+C'取消）")
-                download_update(data)
-            except KeyboardInterrupt:
-                logger.info('用户取消更新')
-            except Exception as e:
-                logger.warning('自动更新失败，请重启程序再试或者手动下载更新')
-                logger.debug(e, exc_info=True)
-            finally:
-                print()     # 输出空行，作为新旧程序的分隔
-
-
-def download_update(rel_info):
-    """下载版本更新
-
-    Args:
-        rel_info (json): 调用Github API得到的最新版的release信息
-    """
-    if rel_info.get('assets') and getattr(sys, 'frozen', False):
-        down_url = rel_info['assets'][0]['browser_download_url']
-        asset_name = rel_info['assets'][0]['name']
-        desc = '下载更新' if shutil.get_terminal_size().columns < 120 else '下载更新: '+asset_name
-        download(down_url, asset_name, desc=desc)
-        if os.path.exists(asset_name):
-            # 备份原有的程序
-            basepath, ext = os.path.splitext(sys.executable)
-            backup_name = basepath + '_backup' + ext
-            if os.path.exists(backup_name):
-                os.remove(backup_name)
-            os.rename(sys.executable, backup_name)
-            # 解压下载的zip文件
-            with zipfile.ZipFile(asset_name, 'r') as zip_ref:
-                zip_ref.extractall()
-            logger.info('更新完成，启动新版本程序...')
-            args = [sys.executable] + sys.argv[1:]
-            p = subprocess.Popen(args, start_new_session=True)
-            p.wait()
-            p.terminate()
-            sys.exit(0)
+        # 自动更新已移除：下载-执行链路缺乏完整性校验（sha256/签名），
+        # AVRadar 的更新方式是重新构建镜像/exe（见 tools/release_image.sh）
 
 
 if __name__ == "__main__":

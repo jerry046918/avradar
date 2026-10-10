@@ -80,3 +80,70 @@ def test_websocket_rejected_without_token(client, require_token):
     with pytest.raises(Exception):
         with client.websocket_connect('/ws/progress'):
             pass
+
+
+# ---------- 路径围栏（H2/H3）与秘密脱敏（H4） ----------
+
+@pytest.fixture
+def media_root(tmp_path, monkeypatch):
+    """把媒体根指到临时目录"""
+    from avradar.api import files as api_files
+    media = tmp_path / 'media'
+    media.mkdir()
+    (media / 'inside').mkdir()
+    monkeypatch.setattr(api_files, 'DEFAULT_MEDIA_DIR', str(media))
+    return media
+
+
+def test_browse_outside_media_root_forbidden(client, no_token, media_root):
+    r = client.get('/api/files/browse', params={'path': str(media_root.parent)})
+    assert r.status_code == 403
+
+
+def test_browse_inside_media_root_ok(client, no_token, media_root):
+    r = client.get('/api/files/browse', params={'path': str(media_root / 'inside')})
+    assert r.status_code == 200
+
+
+def test_browse_parent_not_exposed_above_root(client, no_token, media_root):
+    """媒体根本身的父目录不得外泄"""
+    r = client.get('/api/files/browse', params={'path': str(media_root)})
+    assert r.status_code == 200
+    assert r.json()['parent_path'] is None
+
+
+def test_list_outside_media_root_forbidden(client, no_token, media_root):
+    r = client.get('/api/files/list', params={'path': str(media_root.parent)})
+    assert r.status_code == 403
+
+
+def test_create_folder_outside_media_root_forbidden(client, no_token, media_root):
+    r = client.post('/api/files/create-folder', params={'path': str(media_root.parent / 'evil')})
+    assert r.status_code == 403
+
+
+def test_within_any_root():
+    from avradar.api.scheduler import _within_any_root
+    roots = [r'C:\media', '/tmp/out']
+    assert _within_any_root(r'C:\media\sub\dir', roots)
+    assert not _within_any_root(r'C:\Windows\system32', roots)
+    assert _within_any_root('/tmp/out/x', roots)
+    assert not _within_any_root('/etc', roots)
+
+
+def test_mask_secrets_masks_keys_and_cookies():
+    from avradar.api.config import _mask_secrets, _strip_placeholders, SECRET_PLACEHOLDER
+    cfg = {
+        'translator': {'engine': 'baidu', 'baidu': {'api_key': 'SECRET', 'app_id': 'id1'}},
+        'crawler_cookies': {'javdb': {'cookies': {'_jdb_session': 'VALUE'}}},
+        'scanner': {'input_directory': '/x'},
+    }
+    masked = _mask_secrets(cfg)
+    assert masked['translator']['baidu']['api_key'] == SECRET_PLACEHOLDER
+    assert masked['translator']['baidu']['app_id'] == SECRET_PLACEHOLDER
+    assert masked['crawler_cookies']['javdb']['cookies']['_jdb_session'] == SECRET_PLACEHOLDER
+    # 占位符回传时被剔除，不会覆盖真实值（空 dict 深合并时保留原有键）
+    stripped = _strip_placeholders(masked)
+    assert 'api_key' not in stripped['translator']['baidu']
+    assert stripped['crawler_cookies']['javdb']['cookies'] == {}
+

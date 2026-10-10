@@ -13,6 +13,29 @@ router = APIRouter()
 DEFAULT_MEDIA_DIR = os.environ.get('AVRADAR_MEDIA_DIR') or os.environ.get('JAVSP_MEDIA_DIR', '/app/media')
 
 
+def _resolve_within_media_root(path: str) -> Path:
+    """解析路径并确保位于媒体根目录内（含媒体根本身），越界一律 403。
+
+    防止通过 API 的 path 参数枚举/操作媒体库以外的任意目录。
+    """
+    media_root = Path(DEFAULT_MEDIA_DIR).resolve()
+    target = Path(path).resolve()
+    try:
+        target.relative_to(media_root)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="只能访问媒体目录内的路径")
+    return target
+
+
+def _parent_within_root(target: Path) -> Optional[str]:
+    """返回父目录路径；父目录越出媒体根时不返回（禁止向上导航越界）"""
+    media_root = Path(DEFAULT_MEDIA_DIR).resolve()
+    parent = target.parent
+    if parent == media_root or media_root in parent.parents:
+        return str(parent)
+    return None
+
+
 class DirectoryInfo(BaseModel):
     """目录信息"""
     path: str
@@ -33,7 +56,7 @@ async def browse_directory(path: Optional[str] = None):
     try:
         # 确定要浏览的目录
         if path:
-            target_path = Path(path).resolve()
+            target_path = _resolve_within_media_root(path)
         else:
             # 默认从媒体目录开始
             target_path = Path(DEFAULT_MEDIA_DIR).resolve()
@@ -60,10 +83,8 @@ async def browse_directory(path: Optional[str] = None):
         except PermissionError:
             raise HTTPException(status_code=403, detail=f"没有权限访问目录: {target_path}")
 
-        # 确定父目录
-        parent_path = None
-        if target_path.parent != target_path:
-            parent_path = str(target_path.parent)
+        # 确定父目录（不越出媒体根）
+        parent_path = _parent_within_root(target_path)
 
         return BrowseResult(
             current_path=str(target_path),
@@ -108,14 +129,7 @@ async def get_media_directory():
 async def create_folder(path: str):
     """创建文件夹"""
     try:
-        target_path = Path(path)
-
-        # 安全检查：确保路径在媒体目录内
-        media_root = Path(DEFAULT_MEDIA_DIR).resolve()
-        try:
-            target_path.resolve().relative_to(media_root)
-        except ValueError:
-            raise HTTPException(status_code=403, detail="只能在媒体目录内创建文件夹")
+        target_path = _resolve_within_media_root(path)
 
         target_path.mkdir(parents=True, exist_ok=True)
         logger.info(f"已创建目录: {target_path}")
@@ -136,7 +150,7 @@ async def create_folder(path: str):
 async def list_directory(path: str):
     """列出目录内容（包括文件）"""
     try:
-        target_path = Path(path).resolve()
+        target_path = _resolve_within_media_root(path)
 
         if not target_path.exists():
             raise HTTPException(status_code=404, detail=f"目录不存在: {path}")
@@ -158,10 +172,8 @@ async def list_directory(path: str):
         except PermissionError:
             raise HTTPException(status_code=403, detail=f"没有权限访问目录: {target_path}")
 
-        # 确定父目录
-        parent_path = None
-        if target_path.parent != target_path:
-            parent_path = str(target_path.parent)
+        # 确定父目录（不越出媒体根）
+        parent_path = _parent_within_root(target_path)
 
         return {
             "success": True,

@@ -251,20 +251,10 @@ def download(url, output_path, desc=None):
 
 
 def open_in_chrome(url, new=0, autoraise=True):
-    """使用指定的Chrome Profile打开url，便于调试"""
+    """使用指定的Chrome Profile打开url，便于调试（仅调试用途，生产不注册）"""
     import subprocess
     chrome = R'C:\Program Files\Google\Chrome\Application\chrome.exe'
-    subprocess.run(f'"{chrome}" --profile-directory="Profile 2" {url}', shell=True)
-
-
-# 仅在 Windows 上替换 webbrowser.open
-import sys
-import webbrowser
-if sys.platform == 'win32':
-    # 检查Chrome是否存在
-    chrome_path = R'C:\Program Files\Google\Chrome\Application\chrome.exe'
-    if os.path.exists(chrome_path):
-        webbrowser.open = open_in_chrome
+    subprocess.run([chrome, '--profile-directory=Profile 2', url], shell=False)
 
 
 if __name__ == "__main__":

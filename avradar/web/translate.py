@@ -73,7 +73,7 @@ def translate(texts, engine: Union[
             paragraphs = [i['dst'] for i in result['trans_result']]
             rtn = {'trans': '\n'.join(paragraphs)}
         else:
-            err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+            err_msg = "{}: {}: {}".format(engine.name, result['error_code'], result['error_msg'])
     elif engine.name == 'bing':
         # 使用动态词典保护原文中的女优名，防止翻译后认不出来
         for i in actress:
@@ -96,25 +96,25 @@ def translate(texts, engine: Union[
             trans = ''.join(trans_break)
             rtn = {'trans': trans, 'orig_break': orig_break, 'trans_break': trans_break}
         else:
-            err_msg = "{}: {}: {}".format(engine, result['error']['code'], result['error']['message'])
+            err_msg = "{}: {}: {}".format(engine.name, result['error']['code'], result['error']['message'])
     elif engine.name == 'claude':
         try:
             result = claude_translate(texts, engine.api_key)
             if 'error_code' not in result:
                 rtn = {'trans': result}
             else:
-                err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+                err_msg = "{}: {}: {}".format(engine.name, result['error_code'], result['error_msg'])
         except Exception as e:
-            err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
+            err_msg = "{}: {}: Exception: {}".format(engine.name, -2, repr(e))
     elif engine.name == 'openai':
         try:
             result = openai_translate(texts, engine.url, engine.api_key, engine.model)
             if 'error_code' not in result:
                 rtn = {'trans': result}
             else:
-                err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+                err_msg = "{}: {}: {}".format(engine.name, result['error_code'], result['error_msg'])
         except Exception as e:
-            err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
+            err_msg = "{}: {}: Exception: {}".format(engine.name, -2, repr(e))
     elif engine.name == 'google':
         try:
             result = google_trans(texts)
@@ -126,9 +126,9 @@ def translate(texts, engine: Union[
                 trans = ''.join(trans_break)
                 rtn = {'trans': trans, 'orig_break': orig_break, 'trans_break': trans_break}
             else:
-                err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+                err_msg = "{}: {}: {}".format(engine.name, result['error_code'], result['error_msg'])
         except Exception as e:
-            err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
+            err_msg = "{}: {}: Exception: {}".format(engine.name, -2, repr(e))
     else:
         return {'trans': texts}
 
