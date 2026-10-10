@@ -1,10 +1,8 @@
 """定时扫描调度器"""
 import os
 import json
-import asyncio
 import logging
 import threading
-from pathlib import Path
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 from dataclasses import dataclass, field, asdict

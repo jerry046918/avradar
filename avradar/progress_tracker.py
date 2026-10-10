@@ -177,11 +177,6 @@ class ProgressTracker:
         self.progress.current_movie = None
         await self.broadcast_progress()
 
-    async def broadcast_task_complete(self, status: str = "completed"):
-        """广播任务完成"""
-        self.set_status(status)
-        await self.broadcast_progress()
-
 
 # 全局进度追踪器实例
 def get_tracker() -> ProgressTracker:

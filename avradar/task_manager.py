@@ -7,7 +7,7 @@ from pathlib import Path
 
 from avradar.datatype import Movie
 from avradar.file import scan_movies
-from avradar.progress_tracker import get_tracker, MovieProgress
+from avradar.progress_tracker import get_tracker
 from avradar.config import Cfg
 from avradar.scheduler import get_scheduler
 

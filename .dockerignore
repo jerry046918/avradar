@@ -44,3 +44,16 @@ output/
 data/config.yml
 config/
 media/
+
+# 开发机本地产物（不要进入构建上下文与镜像）
+.git
+*.tar
+*.patch
+config.yml
+diagnose*.py
+diagnose_config.yml
+skeleton/
+docs/
+tools/
+docker/
+.envrc
