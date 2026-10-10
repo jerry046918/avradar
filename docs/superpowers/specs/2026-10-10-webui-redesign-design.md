@@ -95,15 +95,19 @@ avradar/webui/
 
 - 后端改动**仅限下节"后端补充"的两项**；其余 37 个现有端点零改动；仪表盘统计由前端组合 `/api/scheduler/statistics` + `/api/scheduler/status` + `/api/tasks/status`
 - WS 消息 → `ws.js` 归一化 → `store.set()` → 订阅页面重渲染
-- API 错误统一处理：非 2xx → toast（含可重试动作）；会话过期/token 失效 → 跳登录提示
+- API 错误统一处理：非 2xx → toast（含可重试动作）；token 失效（401）→ 弹 **token 重输模态**（本系统无登录页/会话概念，重输后重放原请求）
 
 ## 后端补充（仅此两处，其余零改动）
 
-**① 爬虫步骤事件转发（progress_tracker.py + task_manager.py）**
-管道内 step 事件已到达 task_manager 回调（movie_start/step/movie_complete/task_stopped），但未进 WS 广播。补充：在 TaskProgress 的 `current_movie` 内嵌 `crawlers` 列表（每项 `{name, status: running|ok|failed|skipped, detail?}`），step 回调时更新对应项并广播。前端仪表盘"每爬虫状态列"消费此数据。
+**① 爬虫级事件发射（`__main__.py` + `progress_tracker.py` + `task_manager.py`）**
+现状核查：回调链上的 step 事件均为**管道级**（启动并发任务/汇总数据/翻译/生成文件名/下载封面/写入NFO/移动文件），不携带爬虫名与结局；爬虫级结果只存在于 `parallel_crawler` 包装线程内部（logger/tqdm 输出），失败爬虫被移出聚合数据且原因被丢弃。因此本项是**新增事件发射**，不是对现有事件的转发：
+- 扩展回调协议（hook / `CallbackProgress`）：增加爬虫级事件 `crawler_done(name, status, detail)`，detail 携带现被丢弃的失败原因
+- `parallel_crawler` 的包装线程在单爬虫结束时发射该事件
+- **线程安全设计（关键）**：现状 `CallbackProgress._send` 每次调用新建 asyncio event loop，且全部调用来自单一刮削线程；N 个爬虫线程并发发射必须经**单一线程安全转发器**汇集（如 queue + 专用转发协程），同时把现有 per-call loop 创建收敛进该转发器，不在爬虫线程里复制这一模式
+- `TaskProgress.current_movie` 内嵌 `crawlers: [{name, status: running|ok|failed|skipped, detail?}]`，随事件更新并经既有 WS 广播出去。前端仪表盘"每爬虫状态列"消费此数据
 
 **② 只读图片端点（api/files.py）**
-`GET /api/files/image?path=<绝对路径>`：仅允许 media 根目录（`AVRADAR_MEDIA_DIR`）内的**图片扩展名**文件，复用 files.py 现有路径 confinement 校验，`FileResponse` 返回。前端用 `${output_dir}/${num}.jpg` 取封面，404/无 output_dir 时降级占位块。
+`GET /api/files/image?path=<绝对路径>`：仅允许 media 根目录（`AVRADAR_MEDIA_DIR`）内的**图片扩展名**文件，复用 files.py 现有路径 confinement 校验（`_resolve_within_media_root`），`FileResponse` 返回。前端取封面：文件名由配置 `cover.basename_pattern`（默认 `{num}`，用户可改）渲染 —— 与仪表盘输出路径预览同源的模板渲染，**不硬编码** `{num}.jpg`；404/无 output_dir/加载失败时降级番号占位块。
 
 ## 迁移期新旧共存
 
@@ -142,7 +146,7 @@ P1 上线路由骨架后，尚未迁移的旧页面经 `#/legacy/<tab>` hash 路
 
 ## 测试与验证
 
-- 后端补充①：单测断言 WS 广播 payload 含 crawlers 列表及状态迁移（unittest 内构造回调链直接断言，不起真实 WS）
+- 后端补充①：单测覆盖两级 —— 回调协议（桩爬虫在 parallel_crawler 包装内发射 crawler_done，断言 tracker 收到且 crawlers 列表状态迁移正确）与转发器线程安全（多线程并发发射不交叉、不丢事件；不起真实 WS）
 - 后端补充②：单测覆盖路径 confinement（media 根外 403/404、非图片扩展名拒绝、正常返回 200）
 - 其余后端零改动 → 现有 unittest 全兜底
 - 前端无构建无单测框架，验证走**容器冒烟**：每阶段完成后 `docker compose up -d --build` 本地部署，人工 + curl 检查（/health、四页路由可达、关键 API 调用正常）
