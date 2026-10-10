@@ -51,7 +51,7 @@ js/legacy/app.js  css/legacy.css   # 旧 app.js/style.css 平移暂存，Task 12
 - Modify: `avradar/progress_tracker.py`
 - Test: `unittest/test_progress_events.py`（新建）
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```python
 """爬虫级进度事件测试（spec 后端补充①）"""
@@ -81,12 +81,12 @@ def test_tracker_crawler_done_appends_and_updates():
     assert cur.crawlers[0]['status'] == 'ok'
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `uv run pytest unittest/test_progress_events.py -q`
 Expected: FAIL（AttributeError: crawlers / broadcast_crawler_done）
 
-- [ ] **Step 3: 最小实现**
+- [x] **Step 3: 最小实现**
 
 `progress_tracker.py`：
 ```python
@@ -117,11 +117,11 @@ tracker 增方法（broadcast_movie_complete 里 `self.progress.current_movie = 
             await self.broadcast_progress()
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `uv run pytest unittest/test_progress_events.py -q` → PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add avradar/progress_tracker.py unittest/test_progress_events.py
@@ -136,7 +136,7 @@ git commit -m "feat(progress): per-crawler status in MovieProgress + tracker bro
 - Modify: `avradar/__main__.py`（CallbackProgress 类，约 506-561 行）
 - Test: `unittest/test_progress_events.py`（追加）
 
-- [ ] **Step 1: 写失败测试（并发安全是本 Task 核心）**
+- [x] **Step 1: 写失败测试（并发安全是本 Task 核心）**
 
 追加到 `unittest/test_progress_events.py`：
 ```python
@@ -173,11 +173,11 @@ def test_callback_progress_crawler_done_event():
     assert got[-1]['type'] == 'crawler_done' and got[-1]['name'] == 'stub'
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `uv run pytest unittest/test_progress_events.py -q` → 新增两条 FAIL（无 close/crawler_done，且现实现每调用建新 loop）
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `CallbackProgress` 重构 `_send`：
 ```python
@@ -235,11 +235,11 @@ class CallbackProgress:
 ```
 （原 `end_batch` 是 `pass`，此处赋予实际职责；CLI tqdm hook 的 `end_batch` 不动。）文件顶部确认 `import queue, threading`。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `uv run pytest unittest/test_progress_events.py -q` → PASS（4 条）
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add avradar/__main__.py unittest/test_progress_events.py
@@ -255,7 +255,7 @@ git commit -m "feat(progress): thread-safe single-loop forwarder + crawler_done 
 - Modify: `avradar/task_manager.py`（progress_callback 增分支）
 - Test: `unittest/test_progress_events.py`（追加桩测试）
 
-- [ ] **Step 1: 写失败测试（桩爬虫，无网络）**
+- [x] **Step 1: 写失败测试（桩爬虫，无网络）**
 
 ```python
 def test_parallel_crawler_emits_per_crawler_events(monkeypatch):
@@ -289,9 +289,9 @@ def test_parallel_crawler_emits_per_crawler_events(monkeypatch):
 ```
 实现侧配套（否则桩不通）：`all_info` 构造处 `i.value` 改为 `getattr(i, 'value', i)`（兼容 CrawlerID 枚举与测试传入的 str）；wrapper 保留现有逐异常 `logger.*` 日志（只增不改，CLI 可调试性不回退）；线程创建处把**短名**（`mod_partial` 解析出的 crawler id，非 `avradar.web.` 全路径线程名）作为 `cname` 显式传给 wrapper。
 
-- [ ] **Step 2: 跑测试确认失败** → `uv run pytest unittest/test_progress_events.py -q`（新条 FAIL：unexpected keyword crawler_hook）
+- [x] **Step 2: 跑测试确认失败** → `uv run pytest unittest/test_progress_events.py -q`（新条 FAIL：unexpected keyword crawler_hook）
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `parallel_crawler` 签名与 wrapper 发射点：
 ```python
@@ -328,13 +328,13 @@ def parallel_crawler(movie: Movie, tqdm_bar=None, crawler_hook=None):
                     progress_data["name"], progress_data["status"], progress_data.get("detail", ""))
 ```
 
-- [ ] **Step 4: 全套件回归** → `uv run pytest unittest/ -m "not online and not exe" -q`（预期仅存量 2 个编码环境失败）
+- [x] **Step 4: 全套件回归** → `uv run pytest unittest/ -m "not online and not exe" -q`（预期仅存量 2 个编码环境失败）
 
-- [ ] **Step 5: 部署冒烟 + 真实链路验证**
+- [x] **Step 5: 部署冒烟 + 真实链路验证**
 
 跑「部署冒烟」命令；然后 `curl -X POST http://localhost:8080/api/tasks/scan -H 'Content-Type: application/json' -d '{"root":"/app/media"}'` 触发一次（若 media 有测试视频），`docker logs` 确认无异常、WS 层不炸。
 
-- [ ] **Step 6: Commit** `feat(crawl): emit per-crawler outcome events through the callback chain`
+- [x] **Step 6: Commit** `feat(crawl): emit per-crawler outcome events through the callback chain`
 
 ---
 
@@ -344,7 +344,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None, crawler_hook=None):
 - Modify: `avradar/api/files.py`
 - Test: `unittest/test_files_image.py`（新建）
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```python
 """图片端点：confinement / 扩展名 / 正常返回（spec 后端补充②）"""
@@ -375,9 +375,9 @@ def test_image_serves_jpg(tmp_path, monkeypatch):
 ```
 （monkeypatch media 根；**沿用 `unittest/test_webui_auth.py` 的 `deployment_config`/`no_token` fixture 模式**构造无 token 配置再起 TestClient —— 否则本机 `config.yml` 若配置了 `webui.token`，预期的 403/404/200 会全变 401。）
 
-- [ ] **Step 2: 确认失败** → 三条 404 FAIL
+- [x] **Step 2: 确认失败** → 三条 404 FAIL
 
-- [ ] **Step 3: 实现**（files.py 追加）
+- [x] **Step 3: 实现**（files.py 追加）
 
 ```python
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
@@ -394,9 +394,9 @@ async def get_image(path: str):
 ```
 （`from fastapi.responses import FileResponse`）
 
-- [ ] **Step 4: 确认通过** → `uv run pytest unittest/test_files_image.py -q` → PASS
+- [x] **Step 4: 确认通过** → `uv run pytest unittest/test_files_image.py -q` → PASS
 
-- [ ] **Step 5: 回归 + Commit** → `feat(api): read-only image endpoint confined to media root`
+- [x] **Step 5: 回归 + Commit** → `feat(api): read-only image endpoint confined to media root`
 
 ---
 
@@ -408,11 +408,11 @@ async def get_image(path: str):
 - Modify: `avradar/webui/index.html`（重写为骨架）
 - Move: 旧 `js/app.js`→`js/legacy/app.js`、旧 `css/style.css`→`css/legacy.css`（git mv，内容不动，legacy 路由用）
 
-- [ ] **Step 1: 旧资产平移**：`git mv avradar/webui/js/app.js avradar/webui/js/legacy/app.js`；`git mv avradar/webui/css/style.css avradar/webui/css/legacy.css`；`js/api.js`、`js/websocket.js` 保持原位（Task 6 整理）。
+- [x] **Step 1: 旧资产平移**：`git mv avradar/webui/js/app.js avradar/webui/js/legacy/app.js`；`git mv avradar/webui/css/style.css avradar/webui/css/legacy.css`；`js/api.js`、`js/websocket.js` 保持原位（Task 6 整理）。
 
-- [ ] **Step 2: tokens.css**（spec 视觉体系原样落地：`--bg:#131319 --surface:#1e1e28 --surface-2:#2a2a38 --border:#2a2a38 --text:#e2e2ea --text-muted:#8b8b9e --accent:#2563eb --success:#22c55e --danger:#ef4444 --warning:#f59e0b` + 8pt 间距/圆角/字号阶梯）。base.css：reset、`body{background/font}`、表单控件、滚动条。components.css：`.card .badge(.ok/.fail/.pending/.skip) .btn(.primary/.danger/.ghost) .modal .toast .progress .empty-state .topbar .tabbar(手机底部) .data-table`。pages.css 先建空壳（各页后续填）。
+- [x] **Step 2: tokens.css**（spec 视觉体系原样落地：`--bg:#131319 --surface:#1e1e28 --surface-2:#2a2a38 --border:#2a2a38 --text:#e2e2ea --text-muted:#8b8b9e --accent:#2563eb --success:#22c55e --danger:#ef4444 --warning:#f59e0b` + 8pt 间距/圆角/字号阶梯）。base.css：reset、`body{background/font}`、表单控件、滚动条。components.css：`.card .badge(.ok/.fail/.pending/.skip) .btn(.primary/.danger/.ghost) .modal .toast .progress .empty-state .topbar .tabbar(手机底部) .data-table`。pages.css 先建空壳（各页后续填）。
 
-- [ ] **Step 3: store.js**（完整实现）
+- [x] **Step 3: store.js**（完整实现）
 
 ```javascript
 // 轻量 pub/sub 状态中心：WS 推送写入，页面订阅重渲染
@@ -431,9 +431,9 @@ export function subscribe(key, fn) {
 }
 ```
 
-- [ ] **Step 4: ui/dom.js**（`escapeHtml`、`el(tag, attrs, children)`、`fragment(html)`——全项目唯一 HTML 构建入口，禁止裸拼未转义内容）；`ui/toast.js`（`toast(msg, type)`，容器固定右上）；`ui/modal.js`（`openModal({title, body, actions})` / `closeModal()`，`<768px` 全屏，`history` 返回键关闭）。
+- [x] **Step 4: ui/dom.js**（`escapeHtml`、`el(tag, attrs, children)`、`fragment(html)`——全项目唯一 HTML 构建入口，禁止裸拼未转义内容）；`ui/toast.js`（`toast(msg, type)`，容器固定右上）；`ui/modal.js`（`openModal({title, body, actions})` / `closeModal()`，`<768px` 全屏，`history` 返回键关闭）。
 
-- [ ] **Step 5: main.js 路由**（导航渲染与 tab 高亮直接内联在 main.js，不建独立 nav.js）
+- [x] **Step 5: main.js 路由**（导航渲染与 tab 高亮直接内联在 main.js，不建独立 nav.js）
 
 ```javascript
 const routes = {
@@ -467,7 +467,7 @@ route();
 - unmount：移除旧 DOM（脚本与全局变量保留，下次 mount 重注 DOM 后再调 `initApp()`）
 - 本 Task 验收：`#/legacy/config` 能打开旧配置页且表单可用（旧三件套整体自洽，无需桥）
 
-- [ ] **Step 6: 部署冒烟**
+- [x] **Step 6: 部署冒烟**
 
 跑「部署冒烟」；验收：
 ```bash
@@ -476,7 +476,7 @@ curl -sf http://localhost:8080/static/js/store.js | grep -q 'export' && echo 模
 ```
 浏览器人工过一遍：`#/dashboard` `#/library` `#/crawlers` `#/settings` 四占位页 + `#/legacy/config` 旧配置页可用 + 手机宽度（devtools 375px）底部 tabbar 出现。
 
-- [ ] **Step 7: Commit** `feat(webui): dark tokens, hash router, store, page protocol + legacy shell`
+- [x] **Step 7: Commit** `feat(webui): dark tokens, hash router, store, page protocol + legacy shell`
 
 ---
 
@@ -487,8 +487,8 @@ curl -sf http://localhost:8080/static/js/store.js | grep -q 'export' && echo 模
 - Create: `avradar/webui/js/ws.js`；Delete: `avradar/webui/js/websocket.js`
 - Modify: `avradar/webui/js/pages/legacy.js`（加载策略从"旧三件套整体加载"切换为"旧 app.js + 新代码桥接"）
 
-- [ ] **Step 1: api.js 重组**：`export const api = { config: {get, put, template, folders}, crawlers: {list, cookies, putCookies, test, testAll}, tasks: {scan, start, stop, status, progress}, files: {browse, mediaDir, list, image}, scheduler: {status, configure, trigger, records, statistics, logs, ...} }`；fetch 统一封装：非 2xx 抛错（带 `status`），**401 → 触发 token 重输模态后重放原请求**（token 存 localStorage，头 `X-API-Token`——沿用现有实现细节）。
-- [ ] **Step 2: ws.js**（注意 **token 鉴权参数** —— 服务端在配置 token 时对 WS 握手校验 `?token=`，缺失会被 4401 关闭，现有客户端就是这么传的）：
+- [x] **Step 1: api.js 重组**：`export const api = { config: {get, put, template, folders}, crawlers: {list, cookies, putCookies, test, testAll}, tasks: {scan, start, stop, status, progress}, files: {browse, mediaDir, list, image}, scheduler: {status, configure, trigger, records, statistics, logs, ...} }`；fetch 统一封装：非 2xx 抛错（带 `status`），**401 → 触发 token 重输模态后重放原请求**（token 存 localStorage，头 `X-API-Token`——沿用现有实现细节）。
+- [x] **Step 2: ws.js**（注意 **token 鉴权参数** —— 服务端在配置 token 时对 WS 握手校验 `?token=`，缺失会被 4401 关闭，现有客户端就是这么传的）：
 
 ```javascript
 import * as store from './store.js';
@@ -511,12 +511,12 @@ export function connect() {
 export function disconnect() { clearTimeout(timer); intentional = true; ws?.close(); }  // intentional 标志防 onclose 重连
 ```
 main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连接已断开，重连中…"提示条（订阅实现）。
-- [ ] **Step 3: legacy 桥**（本 Task 关键 — 旧 app.js 以经典 script 引用 30+ 处 `API.*`、`TokenManager`、`wsClient.on('progress')` 且 `initWebSocket()` 会无条件调 `wsClient.connect()`，新模块化后这些全局必须由桥提供，否则所有 legacy 页在本 Task 死掉）：
+- [x] **Step 3: legacy 桥**（本 Task 关键 — 旧 app.js 以经典 script 引用 30+ 处 `API.*`、`TokenManager`、`wsClient.on('progress')` 且 `initWebSocket()` 会无条件调 `wsClient.connect()`，新模块化后这些全局必须由桥提供，否则所有 legacy 页在本 Task 死掉）：
   - `pages/legacy.js` 的 mount 序列改为：先装桥 → 注入旧 DOM → 动态加载旧 app.js（await onload）→ 手动 `initApp()`
   - 桥三件：`window.API = 按旧调用面包装的新 api 模块`（动手前先 grep 旧 app.js 的 `API.` 全部 31 处调用点逐一映射）；`window.TokenManager = {get/set/clear 包装 localStorage}`；`window.wsClient = {on(evt,fn), off, connect(){/* no-op — 新 ws.js 已在 main.js 常连 */}}`，其 'progress' 事件由 store 订阅转发；**每次 mount 先清空 emitter 处理器列表**（旧代码每次 initApp 重注册 on('progress') 且从不 off，防累积）
   - 验收：`#/legacy/config`、`#/legacy/tasks` 全功能可用（含 WS 进度条）
-- [ ] **Step 4: 通路验证**：部署冒烟后，浏览器开 `#/dashboard` 占位页，devtools console 手动 `import('/static/js/store.js').then(s=>s.subscribe('taskProgress', d=>console.log(d.current_movie?.crawlers)))`，触发一次扫描，确认 WS 数据流入 store（**含 crawlers 数组** — 后端 Task 1-3 的成果在此验收）。
-- [ ] **Step 5: Commit** `feat(webui): grouped api client, token-auth backoff ws, legacy global bridges`
+- [x] **Step 4: 通路验证**：部署冒烟后，浏览器开 `#/dashboard` 占位页，devtools console 手动 `import('/static/js/store.js').then(s=>s.subscribe('taskProgress', d=>console.log(d.current_movie?.crawlers)))`，触发一次扫描，确认 WS 数据流入 store（**含 crawlers 数组** — 后端 Task 1-3 的成果在此验收）。
+- [x] **Step 5: Commit** `feat(webui): grouped api client, token-auth backoff ws, legacy global bridges`
 
 ---
 
@@ -526,13 +526,13 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 - Create: `avradar/webui/js/pages/dashboard.js`
 - Modify: `avradar/webui/css/pages.css`
 
-- [ ] **Step 1: 实现页面**（结构自上而下）：
+- [x] **Step 1: 实现页面**（结构自上而下）：
   1. 状态卡行（3 卡）：`scheduler.status`（enabled/running/last_scan_time/interval_minutes → **下轮时间=last_scan_time+interval 近似值**，未启用显示开关引导）；`scheduler.statistics`（success/failed）；`statistics.pending`（待重试）。mount 时拉取 + 30s 定时刷新（unmount 清除）。
   2. 进行中任务卡：订阅 `taskProgress`；`status==='running'` 才渲染；总进度 `completed_movies/total_movies`；当前影片 step + **爬虫状态列**（`current_movie.crawlers` 每项一行：名字 + status 徽章 + detail，失败红/成功绿/运行中转圈/跳过灰）；完成时显示结果摘要 + "查看记录"链到 `#/library`。
   3. 最近刮削记录：`scheduler.records?page=1&page_size=6`，横向卡片（封面经 `/api/files/image`，Task 8 的 probe 逻辑先做成 `ui/cover.js` 共享模块：渲染名 404 → 试 `.png`/`.webp` → 番号占位块；文件名由 `config.summarizer.path`… 读 `cover.basename_pattern` 渲染）。本 Task 先内联简单版，Task 8 抽模块。
   4. 主 CTA「扫描」：模态内目录树（`files.browse` 逐级）→ 选中后显示**输出路径预览**（`config.get()` 的 `output_folder_pattern` + 默认变量渲染示例路径，如 `/app/media/output/{num}/`）→ `tasks.scan({root})` + `tasks.start`。
-- [ ] **Step 2: 部署冒烟 + 人工验收**：触发一次真实扫描（media 放测试视频），仪表盘实时看到：进度条动、爬虫列逐个变绿/红（5 个爬虫）、完成摘要出现；`#/legacy/tasks` 旧页同时可用。
-- [ ] **Step 3: Commit** `feat(webui): dashboard — status cards, live per-crawler progress, scan CTA`
+- [x] **Step 2: 部署冒烟 + 人工验收**：触发一次真实扫描（media 放测试视频），仪表盘实时看到：进度条动、爬虫列逐个变绿/红（5 个爬虫）、完成摘要出现；`#/legacy/tasks` 旧页同时可用。
+- [x] **Step 3: Commit** `feat(webui): dashboard — status cards, live per-crawler progress, scan CTA`
 
 ---
 
@@ -542,12 +542,12 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 - Create: `avradar/webui/js/pages/library.js`、`avradar/webui/js/ui/cover.js`
 - Modify: `avradar/webui/css/pages.css`
 
-- [ ] **Step 1: cover.js 抽模块**（probe 逻辑：pattern 渲染名 → 404 试 `.png` → `.webp` → 占位；接受 `{output_dir, dvdid}` 与 config）。
-- [ ] **Step 2: 记录卡片列表**：`scheduler.records?status=&search=&page=&page_size=`；卡片 = 封面 / 番号 / 状态徽章 / 输入 files → 输出 output_dir / 尝试次数 / 失败时 error_message；状态筛选 tab（全部/成功/失败/待处理——失败即重试队列）；搜索框（防抖 300ms）；分页器。mount 拉取 + 订阅 `taskProgress`（任务完成自动刷新第一页）。
-- [ ] **Step 3: 单卡操作**：失败卡「重试」（**新组合逻辑**：`root = files[0] 的父目录` → `tasks.scan({root})` → 响应里找该 dvdid 的 movie → `tasks.start({movies:[该movie], root})`；找不到则 toast 提示）；成功卡勾选进批量。
-- [ ] **Step 4: 批量操作**：多选条（全选/清空）→「删除文件」（`batch-delete-files`，仅 success 可选，非 success 勾选禁用）与「移除记录」（循环 `DELETE /api/scheduler/record`，逐条聚合结果）；确认模态。
-- [ ] **Step 5: 部署冒烟 + 人工验收**：对 DASS-510 记录走一遍：封面加载/占位、重试按钮链路（可造一个失败记录验证）、批量移除。
-- [ ] **Step 6: Commit** `feat(webui): library records view — filters, covers, retry, batch ops`
+- [x] **Step 1: cover.js 抽模块**（probe 逻辑：pattern 渲染名 → 404 试 `.png` → `.webp` → 占位；接受 `{output_dir, dvdid}` 与 config）。
+- [x] **Step 2: 记录卡片列表**：`scheduler.records?status=&search=&page=&page_size=`；卡片 = 封面 / 番号 / 状态徽章 / 输入 files → 输出 output_dir / 尝试次数 / 失败时 error_message；状态筛选 tab（全部/成功/失败/待处理——失败即重试队列）；搜索框（防抖 300ms）；分页器。mount 拉取 + 订阅 `taskProgress`（任务完成自动刷新第一页）。
+- [x] **Step 3: 单卡操作**：失败卡「重试」（**新组合逻辑**：`root = files[0] 的父目录` → `tasks.scan({root})` → 响应里找该 dvdid 的 movie → `tasks.start({movies:[该movie], root})`；找不到则 toast 提示）；成功卡勾选进批量。
+- [x] **Step 4: 批量操作**：多选条（全选/清空）→「删除文件」（`batch-delete-files`，仅 success 可选，非 success 勾选禁用）与「移除记录」（循环 `DELETE /api/scheduler/record`，逐条聚合结果）；确认模态。
+- [x] **Step 5: 部署冒烟 + 人工验收**：对 DASS-510 记录走一遍：封面加载/占位、重试按钮链路（可造一个失败记录验证）、批量移除。
+- [x] **Step 6: Commit** `feat(webui): library records view — filters, covers, retry, batch ops`
 
 ---
 
@@ -555,9 +555,9 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 
 **Files:** Modify: `avradar/webui/js/pages/library.js`
 
-- [ ] **Step 1: 页内 tab**（影片记录 | 任务历史）：任务历史 = `scheduler.logs` 分页列表（scanned/processed/success/failed 计数、trigger_type、起止时间、耗时）+ 行展开 `scheduler.logs/{id}` 详情；顶部「清空」走现有 `/logs/clear` + 确认模态。
-- [ ] **Step 2: 部署冒烟**：验证本地容器里已有真实执行日志（今天产生的）渲染正常。
-- [ ] **Step 3: Commit** `feat(webui): execution-history secondary tab in library`
+- [x] **Step 1: 页内 tab**（影片记录 | 任务历史）：任务历史 = `scheduler.logs` 分页列表（scanned/processed/success/failed 计数、trigger_type、起止时间、耗时）+ 行展开 `scheduler.logs/{id}` 详情；顶部「清空」走现有 `/logs/clear` + 确认模态。
+- [x] **Step 2: 部署冒烟**：验证本地容器里已有真实执行日志（今天产生的）渲染正常。
+- [x] **Step 3: Commit** `feat(webui): execution-history secondary tab in library`
 
 ---
 
@@ -565,10 +565,10 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 
 **Files:** Create: `avradar/webui/js/pages/crawlers.js`
 
-- [ ] **Step 1: 选择器**：`api.crawlers.list()`（含 `CRAWLER_INFO` 的 cookie_type）+ `api.config.get().crawler.selection` 合成视图：按类型分组（普通/fc2/cid/getchu/gyutto）；每行 = 启用开关 + 徽章（none=免登录 / login=需 cookie / builtin=内置年龄验证）+ 组内上移/下移按钮（交换数组相邻位）。保存 = 组装 `selection` 对象 → `api.config.put`（schema 校验兜底）→ toast。
-- [ ] **Step 2: 平移现有功能**：单爬虫测试（结果徽章 + 耗时）、全部测试、cookie 查看/编辑（逻辑从 legacy/app.js 对应函数抄，改模块化调用）。
-- [ ] **Step 3: 部署冒烟 + 验收**：改 selection 顺序 → `curl -s .../api/config | grep -A6 selection` 确认落盘；跑一次单爬虫测试。**修订（Task 10 质量评审）**：原"`#/legacy/crawlers` 下线（legacy 路由表删该项）"不可行也不必要 —— legacy 是单页整体（initApp 无条件绑定全部内部 tab 的 DOM），按 tab 单独摘除会崩且 Task 12 将整体删除；**legacy 退场统一由 Task 12 承担**，Task 11 的同款步骤同样顺延。
-- [ ] **Step 4: Commit** `feat(webui): crawler selection UI with priority reorder + test/cookie migration`
+- [x] **Step 1: 选择器**：`api.crawlers.list()`（含 `CRAWLER_INFO` 的 cookie_type）+ `api.config.get().crawler.selection` 合成视图：按类型分组（普通/fc2/cid/getchu/gyutto）；每行 = 启用开关 + 徽章（none=免登录 / login=需 cookie / builtin=内置年龄验证）+ 组内上移/下移按钮（交换数组相邻位）。保存 = 组装 `selection` 对象 → `api.config.put`（schema 校验兜底）→ toast。
+- [x] **Step 2: 平移现有功能**：单爬虫测试（结果徽章 + 耗时）、全部测试、cookie 查看/编辑（逻辑从 legacy/app.js 对应函数抄，改模块化调用）。
+- [x] **Step 3: 部署冒烟 + 验收**：改 selection 顺序 → `curl -s .../api/config | grep -A6 selection` 确认落盘；跑一次单爬虫测试。**修订（Task 10 质量评审）**：原"`#/legacy/crawlers` 下线（legacy 路由表删该项）"不可行也不必要 —— legacy 是单页整体（initApp 无条件绑定全部内部 tab 的 DOM），按 tab 单独摘除会崩且 Task 12 将整体删除；**legacy 退场统一由 Task 12 承担**，Task 11 的同款步骤同样顺延。
+- [x] **Step 4: Commit** `feat(webui): crawler selection UI with priority reorder + test/cookie migration`
 
 ---
 
@@ -576,10 +576,10 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 
 **Files:** Create: `avradar/webui/js/pages/settings.js`
 
-- [ ] **Step 1: 表单区**（分组卡片）：目录（input_directory、basename_pattern、output_folder_pattern、hard_link 开关 — pattern 输入框旁实时预览渲染示例）；定时扫描（enabled/interval_minutes/retry_failed）；网络（proxy_server、timeout、retry）；翻译（engine 下拉 + fields）；WebUI（token — 写入时脱敏显示）。保存 = 深合并 PUT + 错误逐字段标红。
-- [ ] **Step 2: 高级区**（默认折叠）：`<details>` 内 YAML 全文 textarea（`api.config.template()` 或 GET 原文），保存走同一 PUT 校验；顶部提示"表单已覆盖常用项"。
-- [ ] **Step 3: 部署冒烟 + 验收**：表单改 interval → 保存 → scheduler status 反映；YAML 区改回 → 再验证；`#/legacy/config` 下线。
-- [ ] **Step 4: Commit** `feat(webui): settings — validated forms + advanced YAML editor`
+- [x] **Step 1: 表单区**（分组卡片）：目录（input_directory、basename_pattern、output_folder_pattern、hard_link 开关 — pattern 输入框旁实时预览渲染示例）；定时扫描（enabled/interval_minutes/retry_failed）；网络（proxy_server、timeout、retry）；翻译（engine 下拉 + fields）；WebUI（token — 写入时脱敏显示）。保存 = 深合并 PUT + 错误逐字段标红。
+- [x] **Step 2: 高级区**（默认折叠）：`<details>` 内 YAML 全文 textarea（`api.config.template()` 或 GET 原文），保存走同一 PUT 校验；顶部提示"表单已覆盖常用项"。
+- [x] **Step 3: 部署冒烟 + 验收**：表单改 interval → 保存 → scheduler status 反映；YAML 区改回 → 再验证；`#/legacy/config` 下线。
+- [x] **Step 4: Commit** `feat(webui): settings — validated forms + advanced YAML editor`
 
 ---
 
@@ -587,8 +587,8 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 
 **Files:** Delete: `avradar/webui/js/legacy/`、`avradar/webui/css/legacy.css`、`js/pages/legacy.js`；Modify: `js/main.js`（删 legacy 路由与"旧版"入口）
 
-- [ ] **Step 1: 删除旧资产与 legacy 路由**；index.html 清掉旧 script 引用。
-- [ ] **Step 2: 全链路终验**（部署冒烟后）：
+- [x] **Step 1: 删除旧资产与 legacy 路由**；index.html 清掉旧 script 引用。
+- [x] **Step 2: 全链路终验**（部署冒烟后）：
 ```bash
 uv run pytest unittest/ -m "not online and not exe" -q     # 全绿（除存量2编码失败）
 curl -sf http://localhost:8080/health
@@ -597,7 +597,7 @@ curl -s http://localhost:8080/api/scheduler/records | grep -q success
 curl -s "http://localhost:8080/api/files/image?path=$(ls -d /path/not/exists 2>/dev/null)" -o /dev/null -w '%{http_code}\n'  # 403/404
 ```
 浏览器四页 + 手机宽度全过一遍；真实扫描一轮看仪表盘爬虫列。
-- [ ] **Step 3: Commit** `chore(webui): retire legacy UI, phase P4 complete`
+- [x] **Step 3: Commit** `chore(webui): retire legacy UI, phase P4 complete`
 
 ---
 
