@@ -2,14 +2,14 @@
 import asyncio
 import logging
 import threading
-from typing import List, Optional, Callable
+from typing import List, Optional
 from pathlib import Path
 
 from avradar.datatype import Movie
 from avradar.scanner import scan_movies
 from avradar.progress_tracker import get_tracker
-from avradar.config import Cfg
 from avradar.scheduler import get_scheduler
+from avradar.scheduler.history import classify_progress_event, record_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -149,19 +149,16 @@ class TaskManager:
                 success = progress_data.get("success", True)
                 dvdid = progress_data.get("dvdid")
 
-                # 标记历史记录（目标已存在视为成功）
+                # 标记历史记录（目标已存在视为成功；先记录后广播，与原顺序一致）
                 if dvdid:
                     scheduler = get_scheduler()
-                    if success:
-                        scheduler.history.mark_success(dvdid)
-                        save_dir = progress_data.get("save_dir", "")
-                        if save_dir:
-                            scheduler.history.update_output_dir(dvdid, save_dir)
-                        logger.info(f"影片 {dvdid} 刮削成功，已记录")
-                    else:
-                        error = progress_data.get("error", "未知错误")
-                        scheduler.history.mark_failed(dvdid, error)
-                        logger.warning(f"影片 {dvdid} 刮削失败: {error}")
+                    outcome = classify_progress_event(progress_data)
+                    if outcome is not None:
+                        result = record_outcome(scheduler.history, outcome)
+                        if result == 'failed':
+                            logger.warning(f"影片 {dvdid} 刮削失败: {outcome.error or '未知错误'}")
+                        else:
+                            logger.info(f"影片 {dvdid} 刮削成功，已记录")
 
                 await self.tracker.broadcast_movie_complete(success)
             elif progress_data["type"] == "crawler_done":
