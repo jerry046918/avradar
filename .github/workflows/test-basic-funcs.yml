@@ -38,9 +38,5 @@ jobs:
     - name: Install dependencies
       run: uv sync
 
-    - name: Test avid.py
-      run: uv run pytest unittest/test_avid.py
-    - name: Test file.py
-      run: uv run pytest unittest/test_file.py
-    - name: Test func.py
-      run: uv run pytest unittest/test_func.py
+    - name: Run offline unit tests
+      run: uv run pytest unittest/ -m "not online and not exe"
