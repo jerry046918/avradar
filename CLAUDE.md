@@ -129,7 +129,7 @@ FastAPI-based web interface with:
 - `scheduler.py`: Scheduled scanning configuration (`/api/scheduler`)
 
 **Supporting Modules**:
-- `progress_tracker.py`: WebSocket-based progress broadcasting with `MovieProgress`, `CrawlerProgress`, `TaskProgress`
+- `progress_tracker.py`: WebSocket-based progress broadcasting with `MovieProgress`, `TaskProgress`
 - `task_manager.py`: Async task execution management via `TaskManager` singleton
 - `scheduler.py`: Scheduled scanning with retry for failed items
   - `ScanHistory`: Tracks scraping results (pending, success, failed)

@@ -22,6 +22,7 @@
 | 信息架构 | **仪表盘中心式**：仪表盘 / 影片库 / 爬虫 / 设置 四页 |
 | 配置形态 | **结构化表单为主 + 高级 YAML 编辑器兜底**，两者读写同一 config.yml |
 | 视觉风格 | **深色媒体库风**（单主题，不做双主题切换） |
+| 后端改动 | **仅两处小补充**（评审后修订，见"后端补充"节）：WS 爬虫步骤事件转发 + 只读图片端点；其余 37 端点零改动 |
 
 ## 信息架构与路由
 
@@ -44,7 +45,7 @@ avradar/webui/
     main.js             # hash 路由、导航渲染、应用启动
     store.js            # 轻量 pub/sub 状态中心：get/set/subscribe
     api.js              # 现有 API 封装按 router 分组整理（接口不变）
-    ws.js               # WebSocket 连接与自动重连（基于现有 websocket.js）
+    ws.js               # WebSocket 连接与重连（自现有 websocket.js 演进；固定 3s 重连改为指数退避属新行为，非平移）
     ui/
       dom.js            # el()/h() 元素构建、escapeHtml（收敛 XSS 防御）
       toast.js          # 统一提示
@@ -68,16 +69,16 @@ avradar/webui/
 
 自上而下：
 
-1. **状态卡行**：下轮扫描时间（调度器关则显示"未启用"+ 开关入口）/ 今日成功数 / 待重试数
-2. **进行中任务卡**（无任务时隐藏）：当前影片 + 总进度条 + **每爬虫状态列**（复用 WS 的 CrawlerProgress 数据，现前端未消费）；任务完成显示结果摘要与"查看记录"链接
-3. **最近刮削记录**：最近 N 条影片记录横向卡片（封面缩略图、番号、状态徽章、耗时）
+1. **状态卡行**：累计成功 / 累计失败 / 待重试（均来自 `/api/scheduler/statistics` 聚合值）+ 下轮扫描时间（调度器关则显示"未启用"+ 开关入口）。注：下轮时间为前端由 `last_scan_time + interval` 得出的**近似值**（status 接口无该字段）
+2. **进行中任务卡**（无任务时隐藏）：当前影片 + 总进度条 + **每爬虫状态列**（数据依赖后端补充①：爬虫步骤事件转发，详见"后端补充"节）；任务完成显示结果摘要与"查看记录"链接
+3. **最近刮削记录**：最近 N 条影片记录横向卡片（封面缩略图（依赖后端补充②）、番号、状态徽章、耗时）
 4. **主 CTA「扫描」**：打开目录树模态（复用现有 /api/files/browse）选目录 → 显示"输出将保存到 → 路径预览"（读配置模板渲染示例）→ 确认扫描
 
 ### 影片库
 
-- **主视图 = 影片记录**：卡片列表（封面缩略图 / 番号 / 状态徽章 / 输入路径 → 输出路径 / 尝试次数 / 错误信息仅失败时展示）；搜索框 + 状态筛选（全部/成功/失败/待处理）+ 分页（复用现有 records API 参数）
-- **批量操作**：多选 → 批量删除文件/移除记录（复用现有 batch-delete-files）
-- **失败记录**：卡片带"重试"按钮（复用现有 retry 逻辑）
+- **主视图 = 影片记录**：卡片列表（封面缩略图（依赖后端补充②，加载失败降级为番号占位块）/ 番号 / 状态徽章 / 输入路径 → 输出路径 / 尝试次数 / 错误信息仅失败时展示）；搜索框 + 状态筛选（全部/成功/失败/待处理）+ 分页（复用现有 records API 参数）
+- **批量操作**：多选 → 批量删除文件 / 批量移除记录。注意两个服务端约束：`batch-delete-files` **仅接受 success 状态记录**（失败记录的文件删除入口在单卡片）；"批量移除记录"无批量端点，前端按选中项循环调 `DELETE /api/scheduler/record`
+- **失败记录**：卡片带"重试"按钮 —— 属**新组合逻辑**而非现有代码平移：由记录的 `files` 推导其根目录 → `POST /api/tasks/scan`（该 root）→ `POST /api/tasks/start`（仅该影片）。现有 `retryRecord()` 仅是 toast 占位，不可复用
 - **次级 tab「任务历史」**：执行日志列表（scanned/processed/success/failed 计数、触发类型、耗时、详情展开）—— 即现有 logs API 的呈现，归属到此
 
 ### 爬虫
@@ -92,9 +93,21 @@ avradar/webui/
 
 ## 数据流与 API
 
-- **零后端改动**：37 个现有端点 + /ws/progress 完全覆盖需求；仪表盘统计由前端组合 `/api/scheduler/statistics` + `/api/scheduler/status` + `/api/tasks/status`
+- 后端改动**仅限下节"后端补充"的两项**；其余 37 个现有端点零改动；仪表盘统计由前端组合 `/api/scheduler/statistics` + `/api/scheduler/status` + `/api/tasks/status`
 - WS 消息 → `ws.js` 归一化 → `store.set()` → 订阅页面重渲染
 - API 错误统一处理：非 2xx → toast（含可重试动作）；会话过期/token 失效 → 跳登录提示
+
+## 后端补充（仅此两处，其余零改动）
+
+**① 爬虫步骤事件转发（progress_tracker.py + task_manager.py）**
+管道内 step 事件已到达 task_manager 回调（movie_start/step/movie_complete/task_stopped），但未进 WS 广播。补充：在 TaskProgress 的 `current_movie` 内嵌 `crawlers` 列表（每项 `{name, status: running|ok|failed|skipped, detail?}`），step 回调时更新对应项并广播。前端仪表盘"每爬虫状态列"消费此数据。
+
+**② 只读图片端点（api/files.py）**
+`GET /api/files/image?path=<绝对路径>`：仅允许 media 根目录（`AVRADAR_MEDIA_DIR`）内的**图片扩展名**文件，复用 files.py 现有路径 confinement 校验，`FileResponse` 返回。前端用 `${output_dir}/${num}.jpg` 取封面，404/无 output_dir 时降级占位块。
+
+## 迁移期新旧共存
+
+P1 上线路由骨架后，尚未迁移的旧页面经 `#/legacy/<tab>` hash 路由保留（导航右侧临时"旧版界面"入口）；P2/P3/P4 每完成一页即下线对应 legacy 路由，P4 结束全部移除。避免双轨长期并存。
 
 ## 响应式策略
 
@@ -129,7 +142,9 @@ avradar/webui/
 
 ## 测试与验证
 
-- 后端零改动 → 现有 unittest 全兜底
+- 后端补充①：单测断言 WS 广播 payload 含 crawlers 列表及状态迁移（unittest 内构造回调链直接断言，不起真实 WS）
+- 后端补充②：单测覆盖路径 confinement（media 根外 403/404、非图片扩展名拒绝、正常返回 200）
+- 其余后端零改动 → 现有 unittest 全兜底
 - 前端无构建无单测框架，验证走**容器冒烟**：每阶段完成后 `docker compose up -d --build` 本地部署，人工 + curl 检查（/health、四页路由可达、关键 API 调用正常）
 - 既有 test_webui_auth 不受影响
 
@@ -148,6 +163,6 @@ avradar/webui/
 
 - 框架/构建工具引入（Vue/Vite/打包器）
 - 双主题或主题切换
-- 后端 API 变更
+- 除"后端补充"两处之外的任何后端 API 变更
 - 拖拽排序、虚拟列表、国际化
 - 影片详情页/海报墙等影片库增强（本次仅记录视图）
