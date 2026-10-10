@@ -1,5 +1,5 @@
 import importlib.metadata as meta
 
-javsp_version = meta.version('avradar')
+avradar_version = meta.version('avradar')
 
-print(javsp_version)
+print(avradar_version)

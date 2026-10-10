@@ -845,7 +845,7 @@ def entry():
     colorama.init(autoreset=True)
 
     # 检查更新
-    version_info = 'AVRadar ' + getattr(sys, 'javsp_version', '未知版本/从代码运行')
+    version_info = 'AVRadar ' + getattr(sys, 'avradar_version', '未知版本/从代码运行')
     logger.debug(version_info.center(60, '='))
     check_update(Cfg().other.check_update, Cfg().other.auto_update)
     root = get_scan_dir(Cfg().scanner.input_directory)

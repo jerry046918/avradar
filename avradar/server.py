@@ -356,7 +356,7 @@ def create_default_config(config_path: str):
         raise
 
     default_config = f"""# AVRadar 默认配置文件
-# 详细配置说明请参考: https://github.com/Yuukiy/JavSP
+# 详细配置说明请参考: https://github.com/jerry046918/avradar
 
 scanner:
   input_directory: null

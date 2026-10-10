@@ -43,7 +43,7 @@ def select_folder(default_dir=''):
         exit(1)
     window = Tk()
     window.withdraw()
-    window.iconbitmap(resource_path('image/JavSP.ico'))
+    window.iconbitmap(resource_path('image/avradar.ico'))
     path = filedialog.askdirectory(initialdir=default_dir)
     if path != '':
         return os.path.normpath(path)
@@ -178,8 +178,8 @@ def check_update(allow_check=True, auto_update=True):
         return
     # 检查更新
     if allow_check:
-        api_url = 'https://api.github.com/repos/Yuukiy/JavSP/releases/latest'
-        release_url = 'https://github.com/Yuukiy/JavSP/releases/latest'
+        api_url = 'https://api.github.com/repos/jerry046918/avradar/releases/latest'
+        release_url = 'https://github.com/jerry046918/avradar/releases/latest'
         print('正在检查更新...', end='')
         try:
             data = request_get(api_url, timeout=3).json()
@@ -204,10 +204,8 @@ def check_update(allow_check=True, auto_update=True):
         title = f'AVRadar: {local_version} (已是最新版)'
         print_header([title])
     elif update_status == 'fail_to_check':
-        release_url_mirror = 'https://hub.fastgit.xyz/Yuukiy/JavSP/releases/latest'
         titles = [f'AVRadar: {local_version}']
-        info = ['检查更新失败，请前往以下地址查看最新版本:', '  '+release_url,
-                '如果你打不开上面的地址，也可以尝试访问镜像站点:', '  '+release_url_mirror]
+        info = ['检查更新失败，请前往以下地址查看最新版本:', '  '+release_url]
         print_header(titles, info)
     elif update_status == 'new_version':
         titles = [f'AVRadar: {local_version}']
@@ -274,5 +272,5 @@ def download_update(rel_info):
 
 
 if __name__ == "__main__":
-    setattr(sys, 'javsp_version', 'v0')  # kept for backward compat
+    setattr(sys, 'avradar_version', 'v0')  # kept for backward compat
     check_update()

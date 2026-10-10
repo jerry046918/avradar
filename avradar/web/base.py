@@ -163,7 +163,7 @@ def get_html(url, encoding='utf-8'):
     html.make_links_absolute(url, resolve_base_href=True)
     # 清理功能仅应在需要的时候用来调试网页（如prestige），否则可能反过来影响调试（如JavBus）
     # html = cleaner.clean_html(html)
-    if hasattr(sys, 'avradar_debug_mode') or hasattr(sys, 'javsp_debug_mode'):
+    if hasattr(sys, 'avradar_debug_mode'):
         lxml.html.open_in_browser(html, encoding=encoding)  # for develop and debug
     return html
 
@@ -174,7 +174,7 @@ def resp2html(resp, encoding='utf-8') -> lxml.html.HtmlComment:
     html = lxml.html.fromstring(text)
     html.make_links_absolute(resp.url, resolve_base_href=True)
     # html = cleaner.clean_html(html)
-    if hasattr(sys, 'avradar_debug_mode') or hasattr(sys, 'javsp_debug_mode'):
+    if hasattr(sys, 'avradar_debug_mode'):
         lxml.html.open_in_browser(html, encoding=encoding)  # for develop and debug
     return html
 
