@@ -14,13 +14,12 @@ logger = logging.getLogger(__name__)
 filemove_logger = logging.getLogger('filemove')
 
 class MovieInfo:
-    def __init__(self, dvdid: str = None, /, *, cid: str = None, from_file=None):
+    def __init__(self, dvdid: str = None, /, *, cid: str = None):
         """
         Args:
             dvdid ([str], optional): 番号，要通过其他方式创建实例时此参数应留空
-            from_file: 从指定的文件(json格式)中加载数据来创建实例
         """
-        arg_count = len([i for i in [dvdid, cid, from_file] if i])
+        arg_count = len([i for i in [dvdid, cid] if i])
         if arg_count != 1:
             raise TypeError(f'Require 1 parameter but {arg_count} given')
         if isinstance(dvdid, Movie):
@@ -53,12 +52,6 @@ class MovieInfo:
         self.preview_pics = None    # 预览图片（URL）
         self.preview_video = None   # 预览视频（URL）
 
-        if from_file:
-            if os.path.isfile(from_file):
-                self.load(from_file)
-            else:
-                raise TypeError(f"Invalid file path: '{from_file}'")
-
     def __str__(self) -> str:
         d = vars(self)
         return json.dumps(d, indent=2, ensure_ascii=False)
@@ -75,26 +68,6 @@ class MovieInfo:
             return self.__dict__ == other.__dict__
         else:
             return False
-
-    def dump(self, filepath=None, crawler=None) -> None:
-        if not filepath:
-            id = self.dvdid if self.dvdid else self.cid
-            if crawler:
-                filepath = f'../unittest/data/{id} ({crawler}).json'
-                filepath = os.path.join(os.path.dirname(__file__), filepath)
-            else:
-                filepath = id + '.json'
-        with open(filepath, 'wt', encoding='utf-8') as f:
-            f.write(str(self))
-
-    def load(self, filepath) -> None:
-        with open(filepath, 'rt', encoding='utf-8') as f:
-            d = json.load(f)
-        # 更新对象属性
-        attrs = vars(self).keys()
-        for k, v in d.items():
-            if k in attrs:
-                self.__setattr__(k, v)
 
     def get_info_dic(self):
         """生成用来填充模板的字典"""
