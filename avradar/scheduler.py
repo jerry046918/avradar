@@ -433,6 +433,7 @@ class ScanScheduler:
                 processed = result.get('processed', 0)
                 success = result.get('success_count', processed)
                 failed = result.get('failed_count', 0)
+                skipped = result.get('skipped_count', 0)
                 status = 'success' if result.get('success', True) else 'failed'
 
                 self.execution_logs.complete_log(
@@ -441,6 +442,8 @@ class ScanScheduler:
                     processed_count=processed,
                     success_count=success,
                     failed_count=failed,
+                    skipped_count=skipped,
+                    scanned_count=processed + skipped,
                     error_message=result.get('message', '')
                 )
             else:

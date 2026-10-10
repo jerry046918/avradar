@@ -171,9 +171,10 @@ def check_update(allow_check=True, auto_update=True):
         print('=' * display_width)
         print('')
 
-    # 使用pyinstaller打包exe时生成hook，运行时由该hook将版本信息注入到sys中
-    local_version = meta.version('avradar')
-    if local_version == "":
+    # 从已安装的包元数据读取版本；直接从源码运行（未 pip install）时容错跳过版本检查
+    try:
+        local_version = meta.version('avradar')
+    except meta.PackageNotFoundError:
         return
     # 检查更新
     if allow_check:

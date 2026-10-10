@@ -47,7 +47,7 @@ def get_id(filepath_str: str) -> str:
         # 匹配缩写成hey的heydouga影片。由于番号分三部分，要先于后面分两部分的进行匹配
         match = re.search(r'(?:HEY)[-_]*(\d{4})[-_]0?(\d{3,5})', norm, re.I)
         if match:
-            return 'heydouga-' + '-'.join(match.groups())
+            return 'HEYDOUGA-' + '-'.join(match.groups())
         # 匹配片商 MUGEN 的奇怪番号。由于MK3D2DBD的模式，要放在普通番号模式之前进行匹配
         match = re.search(r'(MKB?D)[-_]*(S\d{2,3})|(MK3D2DBD|S2M|S2MBD)[-_]*(\d{2,3})', norm, re.I)
         if match:

@@ -8,7 +8,6 @@ import cloudscraper
 import lxml.html
 from tqdm import tqdm
 from lxml import etree
-from lxml.html.clean import Cleaner
 from requests.models import Response
 
 
@@ -16,14 +15,12 @@ from avradar.config import Cfg, CrawlerID
 from avradar.web.exceptions import *
 
 
-__all__ = ['Request', 'get_html', 'post_html', 'request_get', 'resp2html', 'is_connectable', 'download', 'get_resp_text', 'read_proxy', 'apply_custom_cookies']
+__all__ = ['Request', 'get_html', 'post_html', 'request_get', 'request_post', 'urlretrieve', 'resp2html', 'is_connectable', 'download', 'get_resp_text', 'read_proxy', 'apply_custom_cookies']
 
 
-headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36'}
+headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'}
 
 logger = logging.getLogger(__name__)
-# 删除js脚本相关的tag，避免网页检测到没有js运行环境时强行跳转，影响调试
-cleaner = Cleaner(kill_tags=['script', 'noscript'])
 
 def read_proxy():
     if Cfg().network.proxy_server is None:
@@ -63,10 +60,13 @@ class Request():
                 return func(*args, **kw)
             except Exception as e:
                 logger.debug(f"无法通过CloudFlare检测: '{e}', 尝试退回常规的requests请求")
+                # 按原请求的HTTP动词回退，避免head请求被错误地用post重试
                 if func == self.scraper.get:
                     return requests.get(*args, **kw)
-                else:
+                elif func == self.scraper.post:
                     return requests.post(*args, **kw)
+                else:
+                    return requests.head(*args, **kw)
         return wrapper
 
     def get(self, url, delay_raise=False):
@@ -160,7 +160,6 @@ def get_html(url, encoding='utf-8'):
     html = lxml.html.fromstring(text)
     html.make_links_absolute(url, resolve_base_href=True)
     # 清理功能仅应在需要的时候用来调试网页（如prestige），否则可能反过来影响调试（如JavBus）
-    # html = cleaner.clean_html(html)
     if hasattr(sys, 'avradar_debug_mode'):
         lxml.html.open_in_browser(html, encoding=encoding)  # for develop and debug
     return html
@@ -171,7 +170,6 @@ def resp2html(resp, encoding='utf-8') -> lxml.html.HtmlComment:
     text = get_resp_text(resp, encoding=encoding)
     html = lxml.html.fromstring(text)
     html.make_links_absolute(resp.url, resolve_base_href=True)
-    # html = cleaner.clean_html(html)
     if hasattr(sys, 'avradar_debug_mode'):
         lxml.html.open_in_browser(html, encoding=encoding)  # for develop and debug
     return html
@@ -190,7 +188,6 @@ def post_html(url, data, encoding='utf-8', cookies={}):
     for tag in ed2k_tags:
         tag.attrib['href'] = tag.attrib['ed2k']
         tag.attrib.pop('ed2k')
-    # html = cleaner.clean_html(html)
     # lxml.html.open_in_browser(html, encoding=encoding)  # for develop and debug
     return html
 

@@ -828,6 +828,13 @@ def entry():
         print(e.errors())
         exit(1)
 
+    # 统一版本来源：已安装包元数据（源码直跑时容错跳过），供日志横幅与检查更新共用
+    import importlib.metadata as importlib_metadata
+    try:
+        setattr(sys, 'avradar_version', importlib_metadata.version('avradar'))
+    except importlib_metadata.PackageNotFoundError:
+        pass
+
     ensure_alias_map_loaded()
     colorama.init(autoreset=True)
 

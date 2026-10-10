@@ -99,7 +99,7 @@ def translate(texts, engine: Union[
             err_msg = "{}: {}: {}".format(engine.name, result['error']['code'], result['error']['message'])
     elif engine.name == 'claude':
         try:
-            result = claude_translate(texts, engine.api_key)
+            result = claude_translate(texts, engine.api_key, engine.model)
             if 'error_code' not in result:
                 rtn = {'trans': result}
             else:
@@ -195,16 +195,16 @@ def google_trans(texts, to='zh_CN'):
     time.sleep(4) # Google翻译的API有QPS限制，因此需要等待一段时间
     return result
 
-def claude_translate(texts, api_key, to="zh_CN"):
+def claude_translate(texts, api_key, model='claude-haiku-4-5', to="zh_CN"):
     """使用Claude翻译文本（默认翻译为简体中文）"""
     api_url = "https://api.anthropic.com/v1/messages"
     headers = {
         "x-api-key": api_key,
-        "context-type": "application/json",
+        "Content-Type": "application/json",
         "anthropic-version": "2023-06-01",
     }
     data = {
-        "model": "claude-3-haiku-20240307",
+        "model": model,
         "system": f"Translate the following Japanese paragraph into {to}, while leaving non-Japanese text, names, or text that does not look like Japanese untranslated. Reply with the translated text only, do not add any text that is not in the original content.",
         "max_tokens": 1024,
         "messages": [{"role": "user", "content": texts}],

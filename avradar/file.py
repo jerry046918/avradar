@@ -1,16 +1,13 @@
 """与文件相关的各类功能"""
 import os
-from pathlib import Path
 import re
-import ctypes
 import logging
 import itertools
-import json
 from sys import platform
 from typing import List
 
 
-__all__ = ['scan_movies', 'get_fmt_size', 'get_remaining_path_len', 'replace_illegal_chars', 'get_failed_when_scan', 'find_subtitle_in_dir', 'truncate_name']
+__all__ = ['scan_movies', 'get_fmt_size', 'get_remaining_path_len', 'replace_illegal_chars', 'truncate_name']
 
 
 from avradar.avid import *
@@ -157,11 +154,6 @@ def scan_movies(root: str) -> List[Movie]:
     return movies
 
 
-def get_failed_when_scan():
-    """获取扫描影片过程中无法自动识别番号的条目"""
-    return failed_items
-
-
 _PARDIR_REPLACE = re.compile(r'\.{2,}')
 def replace_illegal_chars(name):
     """将不能用于文件名的字符替换为形近的字符"""
@@ -187,17 +179,6 @@ def replace_illegal_chars(name):
     if os.pardir in name:
         name = _PARDIR_REPLACE.sub('…', name)
     return name
-
-
-def is_remote_drive(path: str):
-    """判断一个路径是否为远程映射到本地"""
-    #TODO: 当前仅支持Windows平台
-    if platform != 'win32':
-        return False
-    DRIVE_REMOTE = 0x4
-    drive = os.path.splitdrive(os.path.abspath(path))[0] + os.sep
-    result = ctypes.windll.kernel32.GetDriveTypeW(drive)
-    return result == DRIVE_REMOTE
 
 
 def get_remaining_path_len(path):
@@ -260,26 +241,6 @@ def get_fmt_size(file_or_size) -> str:
         if abs(size) < 1023.995:
             return f"{size:3.2f} {unit}B"
         size /= 1024.0
-
-
-_sub_files = {}
-SUB_EXTENSIONS = ('.srt', '.ass')
-def find_subtitle_in_dir(folder: str, dvdid: str):
-    """在folder内寻找是否有匹配dvdid的字幕"""
-    folder_data = _sub_files.get(folder)
-    if folder_data is None:
-        # 此文件夹从未检查过时
-        folder_data = {}
-        for dirpath, dirnames, filenames in os.walk(folder):
-            for file in filenames:
-                basename, ext = os.path.splitext(file)
-                if ext in SUB_EXTENSIONS:
-                    match_id = get_id(basename)
-                    if match_id:
-                        folder_data[match_id.upper()] = os.path.join(dirpath, file)
-        _sub_files[folder] = folder_data
-    sub_file = folder_data.get(dvdid.upper())
-    return sub_file
 
 
 if __name__ == "__main__":

@@ -239,7 +239,6 @@ def parse_clean_data(movie: MovieInfo):
                 movie.cover = None
     except SiteBlocked:
         raise
-        logger.error('JavDB: 可能触发了反爬虫机制，请稍后再试')
     if movie.genre_id and (not movie.genre_id[0].startswith('fc2?')):
         movie.genre_norm = genre_map.map(movie.genre_id)
         movie.genre_id = None   # 没有别的地方需要再用到，清空genre id（表明已经完成转换）

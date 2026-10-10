@@ -54,11 +54,11 @@ def parse_data(movie: MovieInfo):
     movie.preview_pics = preview_pics
     movie.preview_video = get_list_first(preview_video)
 
-    # FC2的封面是220x220的，和正常封面尺寸、比例都差太多。如果有预览图片，则使用第一张预览图作为封面
-    if movie.preview_pics:
-        movie.cover = preview_pics[0]
-    else:
-        movie.cover = get_list_first(thumb_pic)
+    # FC2的封面是220x220的，和正常封面尺寸、比例都差太多，理想方案是用第一张预览图
+    # 作封面。但预览图列表的选择器尚未经过真页验证（站点自本机网络不可达，见
+    # docs/reviews/2026-10-10-full-review.md B11），先使用缩略图，待可访问后补
+    # preview_pics 的抓取并恢复 preview_pics[0] 作封面的逻辑。
+    movie.cover = get_list_first(thumb_pic)
 
 def get_list_first(list:List):
     return list[0] if list and len(list) > 0 else None
