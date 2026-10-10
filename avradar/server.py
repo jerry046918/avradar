@@ -399,7 +399,8 @@ crawler:
     cid: []
     getchu:
       - dl_getchu
-    gyutto: []
+    gyutto:
+      - gyutto
   required_keys:
     - title
     - actress

@@ -12,7 +12,8 @@ crawler:
     - fc2ppvdb
     getchu:
     - dl_getchu
-    gyutto: []
+    gyutto:
+    - gyutto
     normal:
     - mgstage
     - prestige

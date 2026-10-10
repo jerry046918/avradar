@@ -107,12 +107,12 @@ Each crawler module follows a consistent pattern:
 - Use `.get()` method with defaults for optional dictionary access
 
 Cookie requirements by crawler (2026-10 verified; dead crawlers removed):
-- **No cookie needed**: jav321, airav, avwiki, dl_getchu, fc2, fc2ppvdb
+- **No cookie needed**: jav321, airav, avwiki, dl_getchu, fc2, fc2ppvdb, gyutto
 - **Built-in age verification**: mgstage, prestige (handled automatically)
 - **Login required**: javdb (browser cookies via `avradar/chromium.py`, or config-file cookie)
 
 Removed dead crawlers (2026-10): avsox, arzon, arzon_iv, fc2fan, njav.
-Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza, gyutto. The `cid`/`gyutto` selection groups remain (empty) since ID routing still uses those data_src types.
+Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza. The `cid` selection group remains (empty) since ID routing still uses the data_src type. gyutto was removed then resurrected the same day (works via a Japan proxy node — needs a Clash rule routing its domain via that node).
 
 ### ID Extraction (`avradar/avid.py`)
 - `get_id()`: Extracts DVD ID from filename using regex patterns

@@ -34,6 +34,7 @@ CASES = [
     ('fc2',       'FC2-718323',     'dvdid', ('actress',)),
     ('fc2ppvdb',  'FC2-718323',     'dvdid', ('actress',)),
     ('dl_getchu', 'GETCHU-4041026', 'dvdid', ('actress',)),
+    ('gyutto',    'GYUTTO-266923',  'dvdid', ()),   # 2026-10-11 日本节点复活；该作品页无 actress
 ]
 
 

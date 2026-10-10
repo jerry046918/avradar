@@ -53,3 +53,4 @@ for typ, name, tag, verdict in results:
         print()
         cur = (typ, name)
     print(f"{typ:<7} {name:<9} {tag:<4} {verdict}")
+    ('gyutto', 'gyutto',   'http://gyutto.com/'),

@@ -24,6 +24,7 @@ class CrawlerID(str, Enum):
     dl_getchu = 'dl_getchu'
     fc2 = 'fc2'
     fc2ppvdb = 'fc2ppvdb'
+    gyutto = 'gyutto'
     jav321 = 'jav321'
     javdb = 'javdb'
     mgstage = 'mgstage'
