@@ -107,11 +107,12 @@ Each crawler module follows a consistent pattern:
 - Use `.get()` method with defaults for optional dictionary access
 
 Cookie requirements by crawler (2026-10 verified; dead crawlers removed):
-- **No cookie needed**: jav321, airav, avwiki, dl_getchu, fc2, fc2ppvdb, gyutto, javbus, javlib, javmenu
-- **Built-in age verification**: fanza, mgstage, prestige (handled automatically)
+- **No cookie needed**: jav321, airav, avwiki, dl_getchu, fc2, fc2ppvdb
+- **Built-in age verification**: mgstage, prestige (handled automatically)
 - **Login required**: javdb (browser cookies via `avradar/chromium.py`, or config-file cookie)
 
 Removed dead crawlers (2026-10): avsox, arzon, arzon_iv, fc2fan, njav.
+Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza, gyutto. The `cid`/`gyutto` selection groups remain (empty) since ID routing still uses those data_src types.
 
 ### ID Extraction (`avradar/avid.py`)
 - `get_id()`: Extracts DVD ID from filename using regex patterns
@@ -200,10 +201,10 @@ title = titles[0]
 ```
 
 ### KeyError in proxy_free Access
-**Problem**: `Cfg().network.proxy_free[CrawlerID.javbus]` fails when config is empty
+**Problem**: `Cfg().network.proxy_free[CrawlerID.jav321]` fails when config is empty
 **Solution**: Use `.get()` with fallback:
 ```python
-base_url = str(Cfg().network.proxy_free.get(CrawlerID.javbus, permanent_url))
+base_url = str(Cfg().network.proxy_free.get(CrawlerID.jav321, permanent_url))
 ```
 
 ### Empty List in censor_options_representation

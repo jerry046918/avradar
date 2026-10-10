@@ -388,18 +388,18 @@ network:
 crawler:
   selection:
     normal:
-      - javbus
-      - javdb
-      - javlib
+      - mgstage
+      - prestige
+      - jav321
+      - airav
+      - avwiki
     fc2:
       - fc2
       - fc2ppvdb
-    cid:
-      - fanza
+    cid: []
     getchu:
       - dl_getchu
-    gyutto:
-      - gyutto
+    gyutto: []
   required_keys:
     - title
     - actress

@@ -13,19 +13,14 @@ NOPROXY = {'http': None, 'https': None}
 SITES = [
     ('normal', 'jav321',   'https://www.jav321.com/'),
     ('normal', 'airav',    'https://www.airav.wiki/'),
-    ('normal', 'javbus',   'https://www.javbus.com/'),
     ('normal', 'javdb',    'https://javdb.com/'),
-    ('normal', 'javlib',   'https://www.javlibrary.com/cn/'),
     ('normal', 'avsox',    'https://avsox.website/'),
     ('normal', 'mgstage',  'https://www.mgstage.com/'),
     ('normal', 'prestige', 'https://www.prestige-av.com/'),
     ('normal', 'avwiki',   'https://av-wiki.net/'),
     ('fc2',    'fc2',      'https://adult.contents.fc2.com/'),
     ('fc2',    'fc2ppvdb', 'https://fc2ppvdb.com/'),
-    ('fc2',    'javmenu',  'https://mrzyx.xyz/'),
-    ('cid',    'fanza',    'https://www.dmm.co.jp/'),
     ('getchu', 'dl_getchu','https://dl.getchu.com/'),
-    ('gyutto', 'gyutto',   'http://gyutto.com/'),
 ]
 
 def test(args):

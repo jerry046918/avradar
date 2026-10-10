@@ -6,15 +6,13 @@ crawler:
   - actress
   respect_site_avid: true
   selection:
-    cid:
-    - fanza
+    cid: []
     fc2:
     - fc2
     - fc2ppvdb
     getchu:
     - dl_getchu
-    gyutto:
-    - gyutto
+    gyutto: []
     normal:
     - mgstage
     - prestige

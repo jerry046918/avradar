@@ -2,7 +2,7 @@
 // 数据合成：
 //   - /crawlers 列表（name/cookie_type/has_custom_cookies/needs_cookie_config）
 //   - /config 的 crawler.selection（类型 -> 已启用爬虫 id 数组，数组顺序即聚合优先级）
-// 分组：normal（DVD 番号）/ fc2 / cid（FANZA 数字番号）/ getchu / gyutto，14 个爬虫
+// 分组：normal（DVD 番号）/ fc2 / cid（数字番号）/ getchu / gyutto。2026-10-11 双路实测移除 5 个死亡源后剩 9 个
 //   恰好按候选表分进 5 组；selection 里出现但不在候选表内的 id 防御性归入 normal 渲染
 // 交互：
 //   - 启用开关：勾选追加到组末（优先级最低，上移自行调），取消即从数组移除
@@ -21,13 +21,12 @@ import { el } from '../ui/dom.js';
 import { openModal, closeModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
 
-// 类型分组与候选爬虫（与后端 CRAWLER_INFO / 配置模板的默认分组一致）
 const GROUPS = [
-    { id: 'normal', label: '普通影片', desc: 'DVD 番号影片（如 ABC-001）', candidates: ['javbus', 'javdb', 'javlib', 'jav321', 'javmenu', 'mgstage', 'prestige', 'airav', 'avwiki'] },
+    { id: 'normal', label: '普通影片', desc: 'DVD 番号影片（如 ABC-001）', candidates: ['javdb', 'jav321', 'mgstage', 'prestige', 'airav', 'avwiki'] },
     { id: 'fc2', label: 'FC2', desc: 'FC2 PPV 影片（FC2-1234567）', candidates: ['fc2', 'fc2ppvdb'] },
-    { id: 'cid', label: '数字番号', desc: 'FANZA/DMM 数字内容番号影片', candidates: ['fanza'] },
+    { id: 'cid', label: '数字番号', desc: 'FANZA/DMM 数字内容番号影片', candidates: [] },
     { id: 'getchu', label: 'DLgetchu', desc: 'DLgetchu 数字作品', candidates: ['dl_getchu'] },
-    { id: 'gyutto', label: 'Gyutto', desc: 'Gyutto 数字作品', candidates: ['gyutto'] },
+    { id: 'gyutto', label: 'Gyutto', desc: 'Gyutto 数字作品', candidates: [] },
 ];
 
 // ---- 页面可变状态（mount 重建 / unmount 清空；异步回调用 ui 判活） ----

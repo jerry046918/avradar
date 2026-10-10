@@ -33,11 +33,7 @@ CASES = [
     ('prestige',  'ABP-647',        'dvdid', ('actress',)),
     ('fc2',       'FC2-718323',     'dvdid', ('actress',)),
     ('fc2ppvdb',  'FC2-718323',     'dvdid', ('actress',)),
-    # fanza/gyutto 自用户网络不可达（fanza 拿到拦截页致 fanza.py:102 IndexError；
-    # gyutto 返回空文档），网络恢复后取消注释即可
-    # ('fanza',     'sqte00300',      'cid',   ('actress',)),
     ('dl_getchu', 'GETCHU-4041026', 'dvdid', ('actress',)),
-    # ('gyutto',    'GYUTTO-266923',  'dvdid', ('actress',)),
 ]
 
 
