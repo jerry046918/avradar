@@ -6,6 +6,7 @@
 //              -> 全部就绪后手动调全局 initApp()（DOMContentLoaded 早已触发）
 //   unmount -> 仅移除旧 DOM（由路由清空 main 完成）；脚本与全局变量保留，
 //              下次 mount 重注 DOM 后再调 initApp()
+import { toast } from '../ui/toast.js';
 const LEGACY_DOM = `
 <div id="app">
     <header class="header">
@@ -279,8 +280,9 @@ const LEGACY_DOM = `
 </div>
 `;
 
-// 三件套只加载一次（重复加载会因顶层 const/函数声明直接抛错）
-let scriptsLoaded = false;
+// 三件套只加载一次（重复加载会因顶层 const/函数声明直接抛错）。
+// promise 记忆化：并发 mount 共享同一次加载；失败时清空记忆，下次 mount 可重试。
+let scriptsPromise = null;
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -292,17 +294,30 @@ function loadScript(src) {
   });
 }
 
-async function ensureLegacyScripts() {
-  if (scriptsLoaded) return;
-  await loadScript('/static/js/api.js');
-  await loadScript('/static/js/websocket.js');
-  await loadScript('/static/js/legacy/app.js');
-  scriptsLoaded = true;
+function ensureLegacyScripts() {
+  if (!scriptsPromise) {
+    scriptsPromise = (async () => {
+      await loadScript('/static/js/api.js');
+      await loadScript('/static/js/websocket.js');
+      await loadScript('/static/js/legacy/app.js');
+    })().catch(e => {
+      scriptsPromise = null;   // 允许下次 mount 重试
+      throw e;
+    });
+  }
+  return scriptsPromise;
 }
 
 export async function mount(container) {
   container.innerHTML = LEGACY_DOM;
-  await ensureLegacyScripts();
+  try {
+    await ensureLegacyScripts();
+  } catch (e) {
+    console.error(e);
+    toast('旧版界面加载失败：' + e.message, 'error');
+    container.innerHTML = '<div class="empty-state">旧版脚本加载失败，请检查网络后刷新页面重试</div>';
+    return;
+  }
   // 脚本加载期间用户可能已导航离开：旧 DOM 不在文档中则放弃启动
   if (!document.getElementById('config-tab')?.isConnected) return;
   // DOMContentLoaded 早已触发，手动启动旧应用（经典脚本顶层函数即全局）

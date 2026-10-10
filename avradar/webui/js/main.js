@@ -8,9 +8,12 @@ const routes = {
   legacy:    () => import('./pages/legacy.js'),
 };
 let active = null;
+let navSeq = 0;   // 过期完成守卫：快速切 hash 时动态 import 乱序完成不挂错页
 async function route() {
+  const seq = ++navSeq;
   const name = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'dashboard';
   const mod = await (routes[name] || routes.dashboard)();
+  if (seq !== navSeq) return;   // 已有更新的导航，丢弃本次
   const main = document.getElementById('main');
   if (active?.unmount) active.unmount();
   main.replaceChildren();

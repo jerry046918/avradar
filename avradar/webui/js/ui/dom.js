@@ -2,12 +2,12 @@
 // 纪律：模板字符串拼接 HTML 时，所有动态值必须经 escapeHtml
 
 /**
- * HTML 转义（与旧 app.js 同语义：textContent -> innerHTML 往返）
+ * HTML 转义（含引号，属性位插值安全）
  */
 export function escapeHtml(s) {
   const div = document.createElement('div');
   div.textContent = s == null ? '' : String(s);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 /**
@@ -40,6 +40,16 @@ export function el(tag, attrs = {}, ...children) {
     node.append(child.nodeType ? child : document.createTextNode(String(child)));
   }
   return node;
+}
+
+/**
+ * 单次解析 HTML 字符串为 DocumentFragment（比逐段 innerHTML 拼接高效）
+ * 内容必须已转义/受信
+ */
+export function fragment(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  return t.content;
 }
 
 /**
