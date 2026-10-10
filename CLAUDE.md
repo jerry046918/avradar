@@ -20,19 +20,19 @@ uv run server
 # or
 uv run python -m avradar.server
 
-# Run all unit tests
+# Run all unit tests (includes online crawler structure test; needs network)
 uv run pytest unittest/
+
+# Run offline unit tests only (same as CI)
+uv run pytest unittest/ -m "not online and not exe"
+
+# Run online crawler structure test (single crawler via -k)
+uv run pytest unittest/test_crawler_structure.py -k jav321
 
 # Run specific test files
 uv run pytest unittest/test_avid.py
 uv run pytest unittest/test_file.py
 uv run pytest unittest/test_func.py
-
-# Run crawler tests (uses JSON fixtures in unittest/data/)
-uv run pytest unittest/test_crawlers.py
-
-# Run crawler test for specific scraper only
-uv run pytest unittest/test_crawlers.py --only javbus
 ```
 
 ## Docker Deployment
@@ -198,7 +198,7 @@ else:
 2. Import base utilities: `from avradar.web.base import *`
 3. Define `parse_data(movie: MovieInfo)` function
 4. Add crawler name to `CrawlerID` enum in `config.py`
-5. Add test fixture JSON to `unittest/data/<avid> (<name>).json`
+5. Add a row to `CASES` in `unittest/test_crawler_structure.py` (crawler name, a verified avid, dvdid/cid, extra required fields), then run `uv run pytest unittest/test_crawler_structure.py -k <name>` to confirm it passes. Never assert on or log field values — test output must contain field names only
 6. Update `CRAWLER_INFO` in `avradar/api/crawlers.py` with cookie type info
 
 ## Debugging Tips
