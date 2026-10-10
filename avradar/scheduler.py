@@ -247,6 +247,8 @@ class ScanHistory:
             key = dvdid
             if key in self.records:
                 self.records[key].status = 'success'
+                # 成功后清掉此前失败留下的错误文案，避免前端展示自相矛盾的状态
+                self.records[key].error_message = ''
                 self.records[key].last_attempt = datetime.now().isoformat()
                 self._save()
 
