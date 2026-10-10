@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -187,3 +188,18 @@ async def list_directory(path: str):
     except Exception as e:
         logger.exception(f"列出目录失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# 允许通过图片端点返回的扩展名
+IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+
+
+@router.get("/image")
+async def get_image(path: str):
+    """只读返回媒体目录内的图片（封面/fanart 供 WebUI 展示）"""
+    target = _resolve_within_media_root(path)
+    if target.suffix.lower() not in IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="仅支持图片文件")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(target)
