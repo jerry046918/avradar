@@ -36,7 +36,7 @@ avradar = Executable(
     './avradar/__main__.py',
     target_name='AVRadar',
     base=base,
-    icon='./image/JavSP.ico',
+    icon='./image/avradar.ico',
 )
 
 setup(

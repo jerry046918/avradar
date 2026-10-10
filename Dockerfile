@@ -59,7 +59,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY avradar/ ./avradar/
 
 # 复制资源文件（排除大文件）
-COPY image/JavSP.ico ./image/
+COPY image/avradar.ico ./image/
 COPY image/sub_mark.png ./image/
 COPY image/unc_mark.png ./image/
 
