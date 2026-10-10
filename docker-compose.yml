@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        AVRADAR_VERSION: ${AVRADAR_VERSION:-dev}
+        AVRADAR_VERSION: ${AVRADAR_VERSION:-0.0.0.dev0}
     image: avradar-webui:latest
     container_name: avradar-webui
     # NAS 上共享目录属主非 1000 时，取消注释并改成对应 uid:gid（无需重建镜像）
