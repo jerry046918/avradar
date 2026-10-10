@@ -13,7 +13,7 @@ AVRadar (formerly JavSP) is a multi-source AV metadata scraper. It extracts vide
 uv sync
 
 # Run the CLI application
-uv run javsp
+uv run avradar
 
 # Run the WebUI server
 uv run server

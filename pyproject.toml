@@ -1,7 +1,7 @@
 [project]
 name = "avradar"
 description = "AVRadar - 多源AV元数据刮削器"
-authors = [{name = "Yuukiy", email = "76897913+Yuukiy@users.noreply.github.com"}]
+authors = [{name = "jerry046918"}]
 license = "GPL-3.0-only"
 requires-python = ">=3.10,<3.14"
 dynamic = ["version"]
@@ -39,7 +39,7 @@ dev = [
 ]
 
 [project.scripts]
-javsp = "avradar.__main__:entry"
+avradar = "avradar.__main__:entry"
 server = "avradar.server:entry"
 
 [build-system]
