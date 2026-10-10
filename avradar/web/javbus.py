@@ -27,6 +27,10 @@ def parse_data(movie: MovieInfo):
     resp = request_get(url, delay_raise=True)
     # 疑似JavBus检测到类似爬虫的行为时会要求登录，不过发现目前不需要登录也可以从重定向前的网页中提取信息
     if resp.history and resp.history[0].status_code == 302:
+        # 2026年起JavBus将未验证用户重定向到年龄验证页(driver-verify)，且重定向前的响应体为空，
+        # 无法再从重定向前的网页中提取信息
+        if 'driver-verify' in resp.url:
+            raise SiteBlocked(f'JavBus要求通过年龄验证页面，暂时无法抓取: {movie.dvdid}')
         html = resp2html(resp.history[0])
     else:
         html = resp2html(resp)
