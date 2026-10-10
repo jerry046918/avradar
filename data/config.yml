@@ -16,9 +16,11 @@ crawler:
     gyutto:
     - gyutto
     normal:
-    - javbus
-    - javdb
-    - javlib
+    - mgstage
+    - prestige
+    - jav321
+    - airav
+    - avwiki
   sleep_after_scraping: PT0S
   use_javdb_cover: fallback
 crawler_cookies: {}
