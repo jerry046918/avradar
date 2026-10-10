@@ -14,6 +14,8 @@ class MovieProgress:
     step_index: int
     total_steps: int
     files: List[str] = field(default_factory=list)
+    # 爬虫级状态：每项 {name, status: running|ok|failed|skipped, detail}
+    crawlers: List[dict] = field(default_factory=list)
 
     def to_dict(self):
         return {
@@ -21,7 +23,8 @@ class MovieProgress:
             "step": self.step,
             "step_index": self.step_index,
             "total_steps": self.total_steps,
-            "files": self.files
+            "files": self.files,
+            "crawlers": self.crawlers
         }
 
 
@@ -148,6 +151,18 @@ class ProgressTracker:
         self.increment_completed()
         self.progress.current_movie = None
         await self.broadcast_progress()
+
+    async def broadcast_crawler_done(self, name: str, status: str, detail: str = ""):
+        """更新当前影片的爬虫状态并广播"""
+        if self.progress.current_movie:
+            for c in self.progress.current_movie.crawlers:
+                if c['name'] == name:
+                    c.update(status=status, detail=detail)
+                    break
+            else:
+                self.progress.current_movie.crawlers.append(
+                    {'name': name, 'status': status, 'detail': detail})
+            await self.broadcast_progress()
 
 
 # 全局进度追踪器实例
