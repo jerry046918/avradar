@@ -186,10 +186,12 @@ def classify_progress_event(event: dict) -> Optional[ScanOutcome]:
     dvdid = event.get('dvdid')
     if not dvdid:
         return None
+    already = bool(event.get('already_exists'))
     return ScanOutcome(
         dvdid=dvdid,
-        success=event.get('success', True),
-        already_exists=bool(event.get('already_exists')),
+        # already_exists 意味着目标文件已存在（此前已整理成功），优先于 success 标志
+        success=True if already else event.get('success', True),
+        already_exists=already,
         save_dir=event.get('save_dir', '') or '',
         error=event.get('error', '') or '',
     )
@@ -198,7 +200,7 @@ def classify_progress_event(event: dict) -> Optional[ScanOutcome]:
 def record_outcome(history: ScanHistory, outcome: ScanOutcome) -> str:
     """写入历史记录；already_exists 视为成功。返回 'success'|'failed'|'exists'"""
     if not outcome.success:
-        history.mark_failed(outcome.dvdid, outcome.error)
+        history.mark_failed(outcome.dvdid, outcome.error or '未知错误')
         return 'failed'
     history.mark_success(outcome.dvdid)
     if outcome.save_dir:
