@@ -3,7 +3,11 @@
 //   - GET /config → 表单基线（脏比较）+ YAML 区初始文本（ui/yaml.js 序列化）
 //   - 表单保存 = PUT /config 深合并（后端 schema 校验，400 detail 逐字段标红）；
 //     scheduler 组有改动时追加 POST /scheduler/configure——PUT 只写文件并清配置缓存，
-//     运行中的调度器单例要靠 configure 同步（该端点同时幂等回写文件）
+//     运行中的调度器单例要靠 configure 同步（该端点同时幂等回写文件）；
+//     保存带了新令牌时先 setToken 再发后续请求，免 401 重输
+//   - 未保存草稿保护：表单保存不冲掉 YAML 草稿、YAML 保存不冲掉表单编辑
+//     （applyConfig 按 keep*Draft + 当前脏态跳过对应回填）；载入注释模板
+//     在 YAML 脏时先弹确认
 //   - YAML 保存 = 同一 PUT；****** 脱敏项由后端 _strip_placeholders 剔除，原密钥保持不变
 //   - webui.token：GET 不脱敏该字段但表单不回显，输入留空 = payload 省略该键（不修改）
 //   - translator.engine：仅切换时发送（{name} 或 null）；需密钥引擎的凭据请在 YAML 区
@@ -12,7 +16,7 @@
 //   - 脏状态离开拦截：导出 beforeLeave()（main.js 路由询问）+ beforeunload（刷新/关页）
 // 渲染纪律：动态内容一律经 dom.js 的 el() 以文本子节点写入（等价 escapeHtml），
 //   不拼 HTML 字符串；异步回包后写 UI 前查 ui 判活，unmount 全清理
-import { api } from '../api.js';
+import { api, setToken } from '../api.js';
 import { el } from '../ui/dom.js';
 import { openModal, closeModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
@@ -313,8 +317,15 @@ async function load() {
     applyConfig(data?.config || {});
 }
 
-/** 以服务端配置重建基线并回填表单与 YAML 区（加载与保存后共用） */
-function applyConfig(cfg) {
+/**
+ * 以服务端配置重建基线并回填表单与 YAML 区（加载与保存后共用）。
+ * 未保存草稿保护（评审 I1）：opts.keepYamlDraft / keepFormDraft 为真且对应区
+ * 当前为脏时跳过回填——表单保存不冲掉 YAML 草稿，YAML 保存不冲掉表单编辑，
+ * 脏标记与徽章继续反映"仍待保存"的状态
+ */
+function applyConfig(cfg, opts = {}) {
+    const keepYaml = !!opts.keepYamlDraft && yamlDirty();
+    const keepForm = !!opts.keepFormDraft && formDirty();
     baseline = {
         input_directory: str(cfg.scanner?.input_directory),
         output_folder_pattern: str(cfg.summarizer?.path?.output_folder_pattern),
@@ -333,9 +344,10 @@ function applyConfig(cfg) {
         token_entered: false,   // 令牌不回显：基线恒为“未输入”
     };
     tokenSet = cfg.webui?.token != null;
-    fillForm();
+    updateTokenBadge();
+    if (!keepForm) fillForm();
     yamlBaseText = yamlDump(cfg);
-    ui.yamlTa.value = yamlBaseText;
+    if (!keepYaml) ui.yamlTa.value = yamlBaseText;
     loaded = true;
     // 解除禁用（translator.fields 之类的纯分组包装行没有自己的控件）
     for (const f of Object.values(ui.f)) {
@@ -371,6 +383,11 @@ function fillForm() {
     ui.f['translator.fields.title'].ctrl.checked = baseline.f_title;
     ui.f['translator.fields.plot'].ctrl.checked = baseline.f_plot;
     v('webui.token', '');
+}
+
+/** 令牌状态徽章（独立于 fillForm：表单草稿被保留时也要反映服务端实况） */
+function updateTokenBadge() {
+    if (!ui?.tokenBadge) return;
     ui.tokenBadge.textContent = tokenSet ? '已设置' : '未设置';
     ui.tokenBadge.className = `badge ${tokenSet ? 'ok' : 'skip'}`;
 }
@@ -654,6 +671,8 @@ async function saveForm() {
     try {
         await api.config.put(payload);
         if (!ui) return;
+        // 刚设置的令牌立即生效：先写入本地令牌，后续 configure/重拉请求免 401 重输
+        if (cur.token_entered) setToken(ui.f['webui.token'].ctrl.value);
         if (schedChanged) {
             // PUT 只落盘+清缓存，运行中的调度器单例需 configure 同步（幂等回写同值）
             try {
@@ -667,7 +686,7 @@ async function saveForm() {
             }
         }
         if (!ui) return;
-        const ok = await reloadBaseline();
+        const ok = await reloadBaseline({ keepYamlDraft: true });   // 不冲掉 YAML 草稿
         if (ok) toast('设置已保存并生效', 'success');
         else toast('设置已保存，但刷新显示失败，请刷新页面确认', 'warning');
     } catch (e) {
@@ -683,13 +702,13 @@ async function saveForm() {
     }
 }
 
-/** 重拉配置并以服务端结果重建基线（保存成功后调用）；返回是否成功 */
-async function reloadBaseline() {
+/** 重拉配置并以服务端结果重建基线（保存成功后调用）；opts 透传 applyConfig 草稿保护 */
+async function reloadBaseline(opts = {}) {
     const gen = mountGen;
     try {
         const data = await api.config.get();
         if (!ui || gen !== mountGen) return true;   // 页面已切走：保存本身已成功
-        applyConfig(data?.config || {});
+        applyConfig(data?.config || {}, opts);
         return true;
     } catch {
         return false;
@@ -732,6 +751,8 @@ function restoreYaml() {
 
 async function loadYamlTemplate() {
     if (!ui || !loaded) return;
+    // 脏草稿先确认再替换（评审 I1：与 YAML 覆盖确认对齐）
+    if (yamlDirty() && !(await confirmDiscardYamlDraft())) return;
     const gen = mountGen;
     try {
         const data = await api.config.template();
@@ -768,7 +789,7 @@ async function saveYaml() {
     try {
         await api.config.put(obj);
         if (!ui) return;
-        const ok = await reloadBaseline();
+        const ok = await reloadBaseline({ keepFormDraft: true });   // 不冲掉表单未保存编辑
         if (ok) toast('YAML 配置已保存并生效', 'success');
         else toast('配置已保存，但刷新显示失败，请刷新页面确认', 'warning');
     } catch (e) {
@@ -784,29 +805,47 @@ async function saveYaml() {
     }
 }
 
-/** YAML 全量覆盖确认（ESC/遮罩关闭 = 取消） */
-function confirmYamlOverwrite() {
+/** 通用确认模态（ESC/遮罩/返回键关闭 = 取消；resolve 幂等，按钮回调先到先得） */
+function confirmModal({ title, body, okLabel, okClass = 'danger' }) {
     return new Promise(resolve => {
         const overlay = openModal({
-            title: '确认覆盖配置',
-            body: el('div', { className: 'st-stack' },
-                el('p', {}, '即将以编辑器中的 YAML 保存配置：'),
-                el('ul', { className: 'st-confirm-list' },
-                    el('li', {}, '编辑器内出现的每一项都会写入配置文件（未列出的项保持原值）'),
-                    el('li', {}, '配置文件将被整体重写，原有注释与排版会丢失'),
-                    el('li', {}, '显示为 ****** 的密钥项保持原值不变'),
-                    el('li', {}, '保存后立即生效，语法或取值错误会被服务端校验拒绝'))),
+            title,
+            body,
             actions: [
                 { label: '取消', onClick: () => resolve(false) },
-                { label: '确认覆盖', className: 'danger', onClick: () => resolve(true) },
+                { label: okLabel, className: okClass, onClick: () => resolve(true) },
             ],
         });
         new MutationObserver((_records, obs) => {
             if (!overlay.isConnected) {
                 obs.disconnect();
-                resolve(false);   // resolve 幂等，按钮回调先到先得
+                resolve(false);
             }
         }).observe(document.getElementById('modal-root'), { childList: true });
+    });
+}
+
+/** YAML 全量覆盖确认 */
+function confirmYamlOverwrite() {
+    return confirmModal({
+        title: '确认覆盖配置',
+        body: el('div', { className: 'st-stack' },
+            el('p', {}, '即将以编辑器中的 YAML 保存配置：'),
+            el('ul', { className: 'st-confirm-list' },
+                el('li', {}, '编辑器内出现的每一项都会写入配置文件（未列出的项保持原值）'),
+                el('li', {}, '配置文件将被整体重写，原有注释与排版会丢失'),
+                el('li', {}, '显示为 ****** 的密钥项保持原值不变'),
+                el('li', {}, '保存后立即生效，语法或取值错误会被服务端校验拒绝'))),
+        okLabel: '确认覆盖',
+    });
+}
+
+/** 载入注释模板前：替换未保存 YAML 草稿的确认 */
+function confirmDiscardYamlDraft() {
+    return confirmModal({
+        title: '替换未保存的草稿？',
+        body: el('p', {}, 'YAML 编辑区有未保存的草稿，载入注释模板将丢弃草稿内容。'),
+        okLabel: '丢弃草稿并载入',
     });
 }
 

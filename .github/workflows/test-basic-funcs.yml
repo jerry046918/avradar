@@ -38,3 +38,13 @@ jobs:
 
     - name: Run offline unit tests
       run: uv run pytest unittest/ -m "not online and not exe"
+
+    # WebUI yaml.js 行为锚点（unittest/js/yaml.test.mjs 头部注明需 Node >= 22：
+    # 仓库无 package.json，.js 模块靠 Node 的模块语法自动识别）
+    - name: Setup Node 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Run yaml.js anchor tests
+      run: node unittest/js/yaml.test.mjs
