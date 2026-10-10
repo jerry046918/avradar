@@ -1030,6 +1030,251 @@
     }
 }
 
+/* ==================== 设置页 ==================== */
+
+.st {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.st .card {
+    margin-bottom: 0;   /* 间距交给 .st 的 gap */
+}
+
+/* .badge 的 display:inline-block 会压过 [hidden] 的 UA 样式，显式恢复 */
+.st [hidden] {
+    display: none !important;
+}
+
+/* ---- 说明 + 操作条 ---- */
+.st-intro p {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.st-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    margin-top: var(--space-3);
+}
+
+/* ---- 分组卡片 ---- */
+.st-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+}
+
+.st-group h2 {
+    font-size: var(--fs-lg);
+    margin-bottom: var(--space-3);
+}
+
+/* ---- 字段行 ---- */
+.st-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--space-2) 0;
+}
+
+.st-field + .st-field {
+    border-top: 1px dashed var(--border);
+}
+
+/* 加载完成前的整体禁用态（字段构建时挂上，applyConfig 移除） */
+.st-field.st-off {
+    opacity: 0.55;
+}
+
+.st-label {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+}
+
+.st-hint {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+}
+
+.st-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.st-control-row {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+}
+
+.st-input {
+    width: 100%;
+    min-width: 0;
+}
+
+.st-control-row .st-input {
+    flex: 1;
+}
+
+.st-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    font-size: var(--fs-sm);
+}
+
+.st-check input {
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    accent-color: var(--accent);
+}
+
+.st-checks {
+    display: flex;
+    gap: var(--space-6);
+    flex-wrap: wrap;
+}
+
+/* 校验失败标红：控件描红 + 错误文案浮现 */
+.st-field.error :is(input, select) {
+    border-color: var(--danger);
+}
+
+.st-field.error :is(input, select):focus {
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25);
+}
+
+.st-err {
+    font-size: var(--fs-xs);
+    color: var(--danger);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.st-err-text {
+    font-size: var(--fs-sm);
+    color: var(--danger);
+    overflow-wrap: anywhere;
+}
+
+.st-warn {
+    font-size: var(--fs-xs);
+    color: var(--warning);
+    background: rgba(245, 158, 11, 0.12);
+    border-radius: var(--radius-input);
+    padding: var(--space-1) var(--space-2);
+}
+
+/* ---- 命名模板实时预览 ---- */
+.st-preview {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+    background: var(--surface-2);
+    border-radius: var(--radius-input);
+    padding: 6px var(--space-3);
+    font-size: var(--fs-sm);
+    min-height: 30px;
+}
+
+.st-preview code {
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    overflow-wrap: anywhere;
+}
+
+.st-preview-label {
+    flex: none;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.st-preview-warn {
+    color: var(--warning);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+}
+
+/* ---- YAML 高级编辑（默认折叠 <details>） ---- */
+.st-yaml summary {
+    cursor: pointer;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    user-select: none;
+}
+
+.st-yaml summary:hover {
+    color: var(--accent);
+}
+
+.st-yaml summary::marker {
+    color: var(--text-muted);
+}
+
+.st-yaml-ta {
+    display: block;
+    width: 100%;
+    min-height: 380px;
+    resize: vertical;
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    font-size: var(--fs-sm);
+    line-height: 1.55;
+    tab-size: 2;
+    white-space: pre;
+}
+
+.st-yaml-err {
+    font-size: var(--fs-sm);
+    color: var(--danger);
+    background: rgba(239, 68, 68, 0.08);
+    border-radius: var(--radius-input);
+    padding: var(--space-2) var(--space-3);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    margin-bottom: var(--space-2);
+}
+
+.st-yaml .st-actions {
+    margin-top: var(--space-3);
+}
+
+/* YAML 覆盖确认弹窗内列表 */
+.st-confirm-list {
+    margin: var(--space-2) 0 0;
+    padding-left: 1.2em;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--fs-sm);
+}
+
+/* ---- 通用小件 ---- */
+.st-muted {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+}
+
+.st-retry {
+    margin-left: var(--space-2);
+    padding: 2px var(--space-3);
+    font-size: var(--fs-xs);
+}
+
+/* 手机：分组单列 */
+@media (max-width: 768px) {
+    .st-groups {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* ---- 旧版页主题恢复（迁移期；Task 12 随 legacy.css 一并移除） ---- */
 /* legacy.css 是浅色体系，文字依赖 body 继承；全局深色 token 把 body 文字压成近白，
    而旧版多数浅色面（header/crawler-card/stat-item/modal-content 等）未被新 CSS 覆盖，
