@@ -21,6 +21,17 @@ def parse_data(movie: MovieInfo):
     # 如果从URL匹配到的cid是'search'，说明还停留在搜索页面，找不到这部影片
     if cid == 'search':
         raise MovieNotFoundError(__name__, movie.dvdid)
+    # 校验搜索命中的影片就是查询的番号，防止站点模糊搜索返回相近番号的影片后错误数据进入汇总
+    # URL中的cid可能是dmm风格：零填充(snos00377)或带数字前缀的重编号(277dcv-137)，
+    # 因此取「字母标签+尾号」归一化比较，而非整串比较
+    def norm_id(s: str) -> str:
+        m = re.search(r'([A-Za-z]+)[-_]?0*(\d+)', s or '')
+        if m:
+            return f'{m.group(1).upper()}{int(m.group(2))}'
+        return re.sub(r'[^A-Za-z0-9]', '', s or '').upper()
+    if norm_id(cid) != norm_id(movie.dvdid):
+        logger.info(f'jav321搜索结果番号({cid})与查询番号({movie.dvdid})不一致，放弃该结果')
+        raise MovieNotFoundError(__name__, movie.dvdid)
     title = html.xpath("//div[@class='panel-heading']/h3/text()")[0]
     info = html.xpath("//div[@class='col-md-9']")[0]
     # jav321的不同信息字段间没有明显分隔，只能通过url来匹配目标标签
