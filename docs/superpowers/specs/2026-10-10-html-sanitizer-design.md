@@ -107,3 +107,19 @@ root (project's editable install covers `avradar` only, not root-level modules).
 - Cloudflare bypass (reusing `avradar.web.base` was rejected to keep the script decoupled)
 - Integration into WebUI or the scraping pipeline (dev-time tool only)
 - Image sanitization beyond URL placeholders
+
+## v2 增补（2026-10-10：实测泄漏修复）
+
+实测 en.jav321.com 骨架仍触发内容过滤——v1 规则只脱敏了文本与路径内容，三类**结构性残留**携带成人行业词根穿过防线：
+
+1. 域名本身（`en.jav321.com`、`pics.dmm.co.jp`、`js.juicyads.com` 等——"jav/dmm/juicy" 即行业词根）
+2. `<meta name>` 广告校验名（`juicyads-site-verification`、`trafficjunky-site-verification`、`ero_verify`）
+3. 溯源注释与输出文件名里的原始 URL/host
+
+v2 三层纵深：
+
+- **host 代称化**：URL 规则中 host → `⟨hostN⟩`（N=首次出现顺序，同域稳定同编号）。真实映射写入伴随文件 `*.map.txt`（与骨架同 stem，不进 LLM 视野），含原始输入 URL。
+- **meta 的 `name` 属性值一律占位**（广告校验名对解析无用）；`<input name>` 等其它标签不受影响。结构性属性值在保留前先过词根检查（如 `class="ero-banner"` → 占位）。
+- **敏感词根兜底**：`SENSITIVE_ROOTS`（ero/porn/jav/juicy/junky/sex/xxx/adult/fuck/tits/nude/naked/hentai/milf/dmm/fanza/arzon/airav/avsox/mgstage/prestige-av/av-wiki/getchu/gyutto/fc2）+ 安全子串例外（javascript/java/hero，防止 "jav"/"ero" 误杀）。属性值命中即占位；序列化后对全文再扫一遍，残留 token 替换为 `⟨masked:N⟩` 并打 `[WARN]`。
+
+溯源注释与默认输出文件名同样脱敏（URL→代称+⟨seg⟩；本地文件名去 CJK 与词根）。验证：对 v1 泄漏文件二次脱敏，全部词根零残留。

@@ -59,8 +59,9 @@ def test_script_style_element_kept_content_placeholder():
 def test_comments_removed_provenance_header_present():
     out = run()
     assert 'hidden comment' not in out
-    assert out.startswith('<!-- sanitized: https://example.com/test | ')
-    assert 'rules v1 -->' in out
+    # v2: 溯源头里的域名也换代称(树内已有2个域,源URL排到host3),只留结构与时间戳
+    assert out.startswith('<!-- sanitized: https://⟨host3⟩/⟨seg⟩ | ')
+    assert 'rules v2 -->' in out
 
 
 def test_whitespace_only_text_normalized():
@@ -75,7 +76,7 @@ def test_structural_attrs_kept_verbatim():
     assert 'class="container"' in out
     assert 'id="main"' in out
     assert 'class="bigImage"' in out
-    assert 'name="description"' in out
+    assert 'name="⟨text:11⟩"' in out       # v2: meta 的 name 一律占位(广告校验名带词根)
 
 
 def test_content_attrs_placeholder():
@@ -87,11 +88,11 @@ def test_content_attrs_placeholder():
 
 def test_url_attrs_structure_kept():
     out = run()
-    # 协议+域名+路径保留,最后一段脱敏;相对路径同样处理
-    assert 'https://pics.example.com/big/2023/⟨seg⟩' in out
+    # 协议+路径保留,host 代称,最后一段脱敏;相对路径同样处理
+    assert 'https://⟨host1⟩/big/2023/⟨seg⟩' in out
     assert '/thumbs/⟨seg⟩' in out
-    # data-src 属 URL 形状的 data-*,走 URL 规则
-    assert 'https://cdn.example.net/v/⟨seg⟩' in out
+    # data-src 属 URL 形状的 data-*,走 URL 规则(host2=cdn.example.net)
+    assert 'https://⟨host2⟩/v/⟨seg⟩' in out
     # query 参数名保留、值脱敏
     assert 'page=⟨qp⟩' in out and 'sort=⟨qp⟩' in out
     assert 'cover.jpg' not in out and 'abc123' not in out and 'xyz456' not in out
@@ -101,7 +102,7 @@ def test_srcset_multiple_urls():
     html = ('<img srcset="https://cdn.example.com/a/one.jpg 1x, '
             'https://cdn.example.com/a/two.jpg 2x"/>')
     out = sp.sanitize_html(html, set(), 'test')
-    assert out.count('https://cdn.example.com/a/⟨seg⟩') == 2
+    assert out.count('https://⟨host1⟩/a/⟨seg⟩') == 2    # v2: host 代称化
     assert '1x' in out and '2x' in out       # 尺寸描述符保留
 
 
@@ -137,7 +138,7 @@ def test_url_userinfo_stripped():
     out = sp.sanitize_html('<a href="https://user:secret@host.com/a/b.jpg">x</a>',
                            set(), 't')
     assert 'user:secret' not in out and 'secret' not in out
-    assert 'https://host.com/a/⟨seg⟩' in out
+    assert 'https://⟨host1⟩/a/⟨seg⟩' in out      # v2: host 代称化
 
 
 def test_malformed_url_does_not_crash():
@@ -201,9 +202,10 @@ def test_classify_error_common_cases():
 
 
 def test_default_output_naming():
-    p = sp.default_output('https://www.javbus.com/ABP-647')
+    p = sp.default_output('https://www.javbus.com/ABP-647', {'www.javbus.com': 'host1'})
     assert p.parent == Path('skeleton')
-    assert p.name.startswith('javbus.com_') and p.suffix == '.html'
+    assert p.name.startswith('host1_') and p.suffix == '.html'
+    assert 'javbus' not in p.name            # v2: 文件名本身不得带站点词根
     p2 = sp.default_output('my saved page.html')
     assert p2.name.startswith('my_saved_page_')   # stem 'my saved page' 空格归一化为下划线
 
@@ -265,8 +267,8 @@ def test_classify_error_read_timeout():
 
 
 def test_default_output_strips_userinfo():
-    p = sp.default_output('https://USER:PaSS@javbus.com/x')
-    assert p.name.startswith('javbus.com_')
+    p = sp.default_output('https://USER:PaSS@javbus.com/x', {'javbus.com': 'host1'})
+    assert p.name.startswith('host1_')
     assert 'USER' not in p.name and 'PaSS' not in p.name
 
 
@@ -338,3 +340,89 @@ def test_main_same_second_same_stem_no_clobber(tmp_path, monkeypatch):
     assert exc.value.code == 0
     files = list((tmp_path / 'skeleton').glob('page_*.html'))
     assert len(files) == 2                          # 同秒同名输入不互相覆盖
+
+
+# ---------- v2: 域名代称化 / meta name 占位 / 敏感词根兜底 ----------
+# 实测 en.jav321.com 泄漏:jav321/dmm/juicyads/trafficjunky/ero_verify 等成人行业词根
+# 经域名、meta name 属性和溯源注释存活,LLM 内容过滤仍会命中,因此 v2 加三层纵深。
+
+SENS_HTML = (
+    '<html><head>'
+    '<meta name="juicyads-site-verification" content="abc"/>'
+    '<meta name="ero_verify" content="xyz"/>'
+    '<script type="text/javascript" src="https://js.juicyads.com/x/y.js"></script>'
+    '</head><body>'
+    '<div class="ero-banner" id="ad1">'
+    '<a href="https://en.jav321.com/video/snos00377">t</a>'
+    '<img src="https://pics.dmm.co.jp/a/b.jpg" alt="p"/>'
+    '<img src="https://pics.dmm.co.jp/a/c.jpg" alt="q"/>'
+    '</div><input name="sn"/></body></html>'
+)
+
+
+def run_sensitive():
+    host_map = {}
+    out = sp.sanitize_html(SENS_HTML, set(), 'https://en.jav321.com/video/snos00377', host_map)
+    return out, host_map
+
+
+def test_hosts_replaced_with_aliases():
+    out, host_map = run_sensitive()
+    for leak in ('jav321', 'juicyads', 'dmm.co.jp'):
+        assert leak not in out
+    # 编号按首次出现顺序:script src 的 js.juicyads.com 在树中最先出现
+    assert host_map == {'js.juicyads.com': 'host1', 'en.jav321.com': 'host2',
+                        'pics.dmm.co.jp': 'host3'}
+
+
+def test_same_host_gets_stable_alias():
+    out, _ = run_sensitive()
+    assert out.count('⟨host3⟩') == 2          # 两处 pics.dmm.co.jp 引用共用同一别名
+
+
+def test_meta_name_masked_but_input_name_kept():
+    out, _ = run_sensitive()
+    assert 'juicyads-site-verification' not in out
+    assert 'ero_verify' not in out
+    assert 'name="sn"' in out                  # <input name> 是解析用的结构信息,保留
+
+
+def test_sensitive_class_masked():
+    out, _ = run_sensitive()
+    assert 'ero-banner' not in out             # 结构性属性值也要过敏感词根检查
+
+
+def test_safe_tokens_not_masked():
+    out, _ = run_sensitive()
+    assert 'text/javascript' in out            # "jav" 不得误杀 javascript
+    assert sp._contains_sensitive('hero-banner') is False   # "ero" 不得误杀 hero
+    assert sp._contains_sensitive('trafficjunky') is True
+    assert sp._contains_sensitive('type') is False
+
+
+def test_provenance_comment_sanitized():
+    out, _ = run_sensitive()
+    first_line = out.splitlines()[0]
+    assert 'jav321' not in first_line and 'snos00377' not in first_line
+
+
+def test_default_output_uses_alias_and_masks_cjk(tmp_path):
+    assert 'jav321' not in str(sp.default_output('https://en.jav321.com/x',
+                                                 {'en.jav321.com': 'host1'}))
+    local = str(sp.default_output('SNOS-377 河北彩花.html', {}))
+    assert '河北彩花' not in local
+
+
+def test_main_writes_host_map_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    good = tmp_path / 'good.html'
+    good.write_text(HTML, encoding='utf-8')
+    with pytest.raises(SystemExit) as exc:
+        sp.main([str(good)])
+    assert exc.value.code == 0
+    maps = list((tmp_path / 'skeleton').glob('*.map.txt'))
+    assert len(maps) == 1
+    content = maps[0].read_text(encoding='utf-8')
+    assert 'pics.example.com' in content       # 真实域名只落在伴随 map 文件里
+    assert 'cdn.example.net' in content
+    assert '.map.txt' in capsys.readouterr().out
