@@ -147,3 +147,9 @@ config.yml
 
 # release_image.sh 产物
 /dist/
+
+# 本地部署产物（compose 挂载的媒体/输出目录）
+media/
+# WebUI 运行时状态（挂载 data/ 时容器写入）
+data/task_logs.json
+data/scan_history.json

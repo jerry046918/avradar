@@ -1,115 +1,103 @@
-# AVRadar 默认配置文件
-# 详细配置说明请参考: https://github.com/jerry046918/avradar
-
-scanner:
-  input_directory: /app/input
-  filename_extensions:
-    - mp4
-    - avi
-    - mkv
-    - wmv
-    - mov
-    - flv
-    - iso
-  ignored_folder_name_pattern:
-    - ".unwanted"
-    - ".ignore"
-    - "@Recycle"
-    - "#回收站"
-  ignored_id_pattern: []
-  minimum_size: 50MB
-  skip_nfo_dir: false
-  manual: false
-
+crawler:
+  hardworking: false
+  normalize_actress_name: false
+  required_keys:
+  - title
+  - actress
+  respect_site_avid: true
+  selection:
+    cid:
+    - fanza
+    fc2:
+    - fc2
+    - fc2ppvdb
+    getchu:
+    - dl_getchu
+    gyutto:
+    - gyutto
+    normal:
+    - javbus
+    - javdb
+    - javlib
+  sleep_after_scraping: PT0S
+  use_javdb_cover: fallback
+crawler_cookies: {}
 network:
+  proxy_free: {}
   proxy_server: null
   retry: 3
   timeout: PT30S
-  proxy_free: {}
-
-crawler:
-  selection:
-    normal:
-      - javbus
-      - javdb
-      - javlib
-    fc2:
-      - fc2
-      - fc2ppvdb
-    cid:
-      - fanza
-    getchu:
-      - dl_getchu
-    gyutto:
-      - gyutto
-  required_keys:
-    - title
-    - actress
-  hardworking: false
-  respect_site_avid: true
-  sleep_after_scraping: PT0S
-  use_javdb_cover: "fallback"
-  normalize_actress_name: false
-
+other:
+  auto_update: false
+  check_update: false
+  interactive: false
+scanner:
+  filename_extensions:
+  - mp4
+  - avi
+  - mkv
+  - wmv
+  - mov
+  - flv
+  - iso
+  ignored_folder_name_pattern:
+  - .unwanted
+  - .ignore
+  - '@Recycle'
+  - '#回收站'
+  ignored_id_pattern: []
+  input_directory: /app/media
+  manual: false
+  minimum_size: 50MB
+  skip_nfo_dir: false
+scheduler:
+  enabled: true
+  interval_minutes: 30
+  retry_failed: true
 summarizer:
-  move_files: true
-  default:
-    title: "未知影片"
-    actress: "未知"
-    series: ""
-    director: ""
-    producer: ""
-    publisher: ""
   censor_options_representation: []
-  title:
-    remove_trailing_actor_name: false
-  path:
-    output_folder_pattern: "/app/output/{num}"
-    basename_pattern: "{num}"
-    length_maximum: 200
-    length_by_byte: false
-    max_actress_count: 10
-    hard_link: false
-    name_max_length: 255  # 单个文件名/目录名的最大长度（字节），默认255适配大多数Linux文件系统
-  nfo:
-    basename_pattern: "{num}"
-    title_pattern: "{title}"
-    custom_genres_fields: []
-    custom_tags_fields: []
   cover:
-    basename_pattern: "{num}"
-    highres: true
     add_label: true
+    basename_pattern: '{num}'
     crop:
       engine: null
       on_id_pattern: []
-  fanart:
-    basename_pattern: "{num}-fanart"
+    highres: true
+  default:
+    actress: 未知
+    director: ''
+    producer: ''
+    publisher: ''
+    series: ''
+    title: 未知影片
   extra_fanarts:
     enabled: false
     scrap_interval: PT1S
-
+  fanart:
+    basename_pattern: '{num}-fanart'
+  move_files: true
+  nfo:
+    basename_pattern: '{num}'
+    custom_genres_fields: []
+    custom_tags_fields: []
+    title_pattern: '{title}'
+  path:
+    basename_pattern: '{num}'
+    hard_link: true
+    length_by_byte: false
+    length_maximum: 200
+    max_actress_count: 10
+    name_max_length: 255
+    output_folder_pattern: /app/media/output/{num}
+  title:
+    remove_trailing_actor_name: false
 translator:
   engine: null
   fields:
-    title: true
     plot: true
-
-other:
-  interactive: false
-  check_update: false
-  auto_update: false
-
+    title: true
 webui:
+  auto_open_browser: false
   host: 0.0.0.0
   port: 8080
-  auto_open_browser: false
-  # 访问令牌：设置后 WebUI 所有 API 与 WebSocket 均要求携带；留空 = 不鉴权
   token: null
-
-scheduler:
-  enabled: false
-  interval_minutes: 30
-  retry_failed: true
-
-crawler_cookies: {}
