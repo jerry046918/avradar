@@ -1,24 +1,9 @@
 """进度追踪器，用于跟踪和广播刮削任务的进度"""
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import List, Optional
 import asyncio
 import json
 from fastapi import WebSocket
-
-
-@dataclass
-class CrawlerProgress:
-    """单个爬虫的进度"""
-    name: str
-    status: str  # pending, running, success, failed
-    message: str = ""
-
-    def to_dict(self):
-        return {
-            "name": self.name,
-            "status": self.status,
-            "message": self.message
-        }
 
 
 @dataclass
@@ -28,7 +13,6 @@ class MovieProgress:
     step: str
     step_index: int
     total_steps: int
-    crawler_progress: Dict[str, CrawlerProgress] = field(default_factory=dict)
     files: List[str] = field(default_factory=list)
 
     def to_dict(self):
@@ -37,7 +21,6 @@ class MovieProgress:
             "step": self.step,
             "step_index": self.step_index,
             "total_steps": self.total_steps,
-            "crawler_progress": {k: v.to_dict() for k, v in self.crawler_progress.items()},
             "files": self.files
         }
 
@@ -160,20 +143,9 @@ class ProgressTracker:
             self.progress.current_movie.step_index = step_index
             await self.broadcast_progress()
 
-    async def broadcast_crawler_status(self, crawler_name: str, status: str, message: str = ""):
-        """广播爬虫状态"""
-        if self.progress.current_movie:
-            self.progress.current_movie.crawler_progress[crawler_name] = CrawlerProgress(
-                name=crawler_name,
-                status=status,
-                message=message
-            )
-            await self.broadcast_progress()
-
     async def broadcast_movie_complete(self, success: bool = True):
-        """广播影片处理完成"""
-        if success:
-            self.increment_completed()
+        """广播影片处理完成（成功与失败都计入已完成，保证进度百分比可达100%）"""
+        self.increment_completed()
         self.progress.current_movie = None
         await self.broadcast_progress()
 

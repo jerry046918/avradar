@@ -283,13 +283,6 @@ class ScanHistory:
         with self._lock:
             return [r for r in self.records.values() if r.status == 'pending']
 
-    def get_unprocessed(self, include_failed: bool = True) -> List[ScanResult]:
-        """获取所有未成功处理的记录"""
-        with self._lock:
-            results = [r for r in self.records.values()
-                       if r.status == 'pending' or (include_failed and r.status == 'failed')]
-            return results
-
     def clear_success(self):
         """清除成功的记录"""
         with self._lock:

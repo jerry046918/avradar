@@ -1349,19 +1349,6 @@ function handleProgress(data) {
             ? Math.round((movie.step_index / movie.total_steps) * 100)
             : 0;
         document.getElementById('step-progress-bar').style.width = `${stepPercent}%`;
-
-        // 更新爬虫进度
-        const crawlerProgressEl = document.getElementById('crawler-progress');
-        if (movie.crawler_progress && Object.keys(movie.crawler_progress).length > 0) {
-            crawlerProgressEl.innerHTML = Object.entries(movie.crawler_progress).map(([name, p]) => `
-                <div class="crawler-progress-item ${p.status}">
-                    <span>${name}</span>
-                    <span>${getStatusText(p.status)}</span>
-                </div>
-            `).join('');
-        } else {
-            crawlerProgressEl.innerHTML = '';
-        }
     } else {
         currentMovieEl.style.display = 'none';
     }

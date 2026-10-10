@@ -41,8 +41,12 @@ class TaskManager:
     def scan_movies_sync(self, root: str) -> List[Movie]:
         """同步扫描影片"""
         import os
-        os.chdir(root)
-        return scan_movies(root)
+        original_dir = os.getcwd()
+        try:
+            os.chdir(root)
+            return scan_movies(root)
+        finally:
+            os.chdir(original_dir)
 
     async def scan_movies(self, root: str) -> List[dict]:
         """扫描指定目录的影片"""
@@ -141,17 +145,11 @@ class TaskManager:
                     progress_data["step"],
                     progress_data["step_index"]
                 )
-            elif progress_data["type"] == "crawler_status":
-                await self.tracker.broadcast_crawler_status(
-                    progress_data["crawler_name"],
-                    progress_data["status"],
-                    progress_data.get("message", "")
-                )
             elif progress_data["type"] == "movie_complete":
                 success = progress_data.get("success", True)
                 dvdid = progress_data.get("dvdid")
 
-                # 标记历史记录
+                # 标记历史记录（目标已存在视为成功）
                 if dvdid:
                     scheduler = get_scheduler()
                     if success:
@@ -166,6 +164,10 @@ class TaskManager:
                         logger.warning(f"影片 {dvdid} 刮削失败: {error}")
 
                 await self.tracker.broadcast_movie_complete(success)
+            elif progress_data["type"] == "task_stopped":
+                # 用户停止任务，立即广播停止状态（线程收尾会再次确认）
+                self.tracker.set_status("stopped")
+                await self.tracker.broadcast_progress()
 
         def run_scraping():
             """在线程中运行刮削"""

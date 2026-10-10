@@ -3,6 +3,7 @@ import re
 import sys
 import json
 import time
+import asyncio
 import logging
 from PIL import Image
 from pydantic import ValidationError
@@ -49,6 +50,28 @@ from avradar.config import Cfg, CrawlerID
 from avradar.prompt import prompt
 
 actressAliasMap = {}
+_alias_lock = threading.Lock()
+_alias_map_loaded = False
+
+
+def ensure_alias_map_loaded():
+    """加载女优别名表（幂等、线程安全）。
+
+    CLI/WebUI/定时三条管线都会经过 _scrape_movies 的公共入口调用本函数，
+    确保 normalize_actress_name 在任何入口下都生效。
+    """
+    global actressAliasMap, _alias_map_loaded
+    if _alias_map_loaded or not Cfg().crawler.normalize_actress_name:
+        return
+    with _alias_lock:
+        if _alias_map_loaded:
+            return
+        alias_file = resource_path("data/actress_alias.json")
+        with open(alias_file, "r", encoding="utf-8") as file:
+            actressAliasMap = json.load(file)
+        _alias_map_loaded = True
+        logger.debug(f'已加载女优别名表: {len(actressAliasMap)} 个条目')
+
 
 def resolve_alias(name):
     """将别名解析为固定的名字"""
@@ -130,13 +153,10 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     thread_pool = []
     for mod_partial, info in all_info.items():
         mod = f"avradar.web.{mod_partial}"
-        parser = getattr(sys.modules[mod], 'parse_data')
+        # 优先使用爬虫的清洗入口（genre归一化/封面有效性校验），无则回退 parse_data
+        parser = getattr(sys.modules[mod], 'parse_clean_data', None) or getattr(sys.modules[mod], 'parse_data')
         # 将all_info中的info实例传递给parser，parser抓取完成后，info实例的值已经完成更新
-        # TODO: 抓取器如果带有parse_data_raw，说明它已经自行进行了重试处理，此时将重试次数设置为1
-        if hasattr(sys.modules[mod], 'parse_data_raw'):
-            th = threading.Thread(target=wrapper, name=mod, args=(parser, info, 1))
-        else:
-            th = threading.Thread(target=wrapper, name=mod, args=(parser, info, Cfg().network.retry))
+        th = threading.Thread(target=wrapper, name=mod, args=(parser, info, Cfg().network.retry))
         th.start()
         thread_pool.append(th)
     # 等待所有线程结束
@@ -446,16 +466,111 @@ def process_poster(movie: Movie):
             fanart_cropped = add_label_to_poster(fanart_cropped, UNCENSORED_MARK_FILE, LabelPostion.BOTTOM_LEFT)
     fanart_cropped.save(movie.poster_file)
 
-def RunNormalMode(all_movies):
-    """普通整理模式"""
-    def check_step(result, msg='步骤错误'):
-        """检查一个整理步骤的结果，并负责更新tqdm的进度"""
-        if result:
-            inner_bar.update()
-        else:
-            raise Exception(msg + '\n')
+class TqdmProgress:
+    """CLI(终端 tqdm)进度适配器"""
+    def __init__(self):
+        self.outer = None
+        self.inner = None
 
-    outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False)
+    def begin_batch(self, movies):
+        self.outer = tqdm(movies, desc='整理影片', ascii=True, leave=False)
+
+    def begin_movie(self, movie, movie_id, filenames, total_steps):
+        self.inner = tqdm(total=total_steps, desc='步骤', ascii=True, leave=False)
+
+    def step(self, index, name):
+        if self.inner:
+            self.inner.set_description(name)
+
+    def advance(self):
+        if self.inner:
+            self.inner.update()
+
+    def crawler_bar(self):
+        return self.inner
+
+    def movie_complete(self, movie, movie_id, success, save_dir=None,
+                       already_exists=False, error=None):
+        if self.inner:
+            self.inner.close()
+            self.inner = None
+        if self.outer:
+            self.outer.update()
+
+    def end_batch(self):
+        if self.outer:
+            self.outer.close()
+            self.outer = None
+
+
+class CallbackProgress:
+    """WebUI(进度回调)适配器；事件名与 payload 契约与前端 webui/js/app.js 保持一致"""
+    def __init__(self, progress_callback):
+        self.cb = progress_callback
+
+    def _send(self, data):
+        if not self.cb:
+            return
+        try:
+            result = self.cb(data)
+            # WebUI 传入协程回调，定时任务传入同步回调，两者都要支持
+            if asyncio.iscoroutine(result):
+                loop = asyncio.new_event_loop()
+                try:
+                    loop.run_until_complete(result)
+                finally:
+                    loop.close()
+        except Exception as e:
+            logger.debug(f"进度回调失败: {e}")
+
+    def begin_batch(self, movies):
+        pass
+
+    def begin_movie(self, movie, movie_id, filenames, total_steps):
+        self._send({
+            "type": "movie_start",
+            "dvdid": movie_id,
+            "files": movie.files,
+            "total_steps": total_steps
+        })
+
+    def step(self, index, name):
+        self._send({"type": "step", "step": name, "step_index": index})
+
+    def advance(self):
+        pass
+
+    def crawler_bar(self):
+        return None
+
+    def movie_complete(self, movie, movie_id, success, save_dir=None,
+                       already_exists=False, error=None):
+        data = {"type": "movie_complete", "dvdid": movie_id, "success": success}
+        if already_exists:
+            data["already_exists"] = True
+        if save_dir:
+            data["save_dir"] = save_dir
+        if error:
+            data["error"] = error
+        self._send(data)
+
+    def stopped(self):
+        self._send({"type": "task_stopped", "message": "任务已被用户停止"})
+
+    def end_batch(self):
+        pass
+
+
+def _scrape_movies(all_movies, hook, stop_flag=None):
+    """普通整理模式的公共核心，进度输出经 hook 适配 CLI(tqdm)/WebUI(回调)两种形态。
+
+    行为契约:
+    - 单部影片失败记录后继续处理下一部（CLI 与 WebUI 语义统一）
+    - 目标文件已存在(FileExistsError)视为成功(already_exists=True)
+    - stop_flag 置位后尽快停止并发送 task_stopped
+    """
+    ensure_alias_map_loaded()
+
     total_step = 6
     if Cfg().translator.engine:
         total_step += 1
@@ -463,38 +578,84 @@ def RunNormalMode(all_movies):
         total_step += 1
 
     return_movies = []
-    for movie in outer_bar:
+    hook.begin_batch(all_movies)
+    for movie in all_movies:
+        # 检查停止信号
+        if stop_flag and stop_flag.is_set():
+            if hasattr(hook, 'stopped'):
+                hook.stopped()
+            break
+
+        movie_id = movie.dvdid or movie.cid or "未知"
+        step_index = 0
         try:
-            # 初始化本次循环要整理影片任务
             filenames = [os.path.split(i)[1] for i in movie.files]
             logger.info('正在整理: ' + ', '.join(filenames))
-            inner_bar = tqdm(total=total_step, desc='步骤', ascii=True, leave=False)
-            # 依次执行各个步骤
-            inner_bar.set_description(f'启动并发任务')
-            all_info = parallel_crawler(movie, inner_bar)
-            msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
-            check_step(all_info, msg)
+            hook.begin_movie(movie, movie_id, filenames, total_step)
 
-            inner_bar.set_description('汇总数据')
-            has_required_keys = info_summary(movie, all_info)
-            check_step(has_required_keys)
+            # 步骤1: 启动并发任务
+            hook.step(step_index, '启动并发任务')
+            try:
+                all_info = parallel_crawler(movie, hook.crawler_bar())
+            except Exception as e:
+                logger.error(f'[{movie_id}] 步骤 {step_index} 并发抓取失败: {type(e).__name__}: {e}')
+                raise
+            if not all_info:
+                raise Exception(f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息')
+            hook.advance()
+            step_index += 1
 
+            # 步骤2: 汇总数据
+            hook.step(step_index, '汇总数据')
+            try:
+                has_required_keys = info_summary(movie, all_info)
+            except Exception as e:
+                logger.error(f'[{movie_id}] 步骤 {step_index} 汇总数据失败: {type(e).__name__}: {e}')
+                raise
+            if not has_required_keys:
+                raise Exception('汇总数据缺少必需字段')
+            hook.advance()
+            step_index += 1
+
+            # 步骤3: 翻译（如果启用）
             if Cfg().translator.engine:
-                inner_bar.set_description('翻译影片信息')
-                success = translate_movie_info(movie.info)
-                check_step(success)
+                hook.step(step_index, '翻译影片信息')
+                try:
+                    success = translate_movie_info(movie.info)
+                except Exception as e:
+                    logger.error(f'[{movie_id}] 步骤 {step_index} 翻译失败: {type(e).__name__}: {e}')
+                    raise
+                if not success:
+                    raise Exception('翻译影片信息失败')
+                hook.advance()
+                step_index += 1
 
-            generate_names(movie)
-            check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
+            # 步骤4: 生成文件名
+            hook.step(step_index, '生成文件名')
+            try:
+                generate_names(movie)
+            except Exception as e:
+                logger.error(f'[{movie_id}] 步骤 {step_index} 生成文件名失败: {type(e).__name__}: {e}')
+                raise
+            if not movie.save_dir:
+                raise Exception('无法按命名规则生成目标文件夹')
             if not os.path.exists(movie.save_dir):
                 os.makedirs(movie.save_dir)
+            hook.advance()
+            step_index += 1
 
-            inner_bar.set_description('下载封面图片')
-            if Cfg().summarizer.cover.highres:
-                cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
-            else:
-                cover_dl = download_cover(movie.info.covers, movie.fanart_file)
-            check_step(cover_dl, '下载封面图片失败')
+            # 步骤5: 下载封面
+            hook.step(step_index, '下载封面图片')
+            try:
+                if Cfg().summarizer.cover.highres:
+                    cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
+                else:
+                    cover_dl = download_cover(movie.info.covers, movie.fanart_file)
+            except Exception as e:
+                logger.error(f'[{movie_id}] 步骤 {step_index} 下载封面失败: {type(e).__name__}: {e}')
+                raise
+            if not cover_dl:
+                raise Exception('下载封面图片失败')
             cover, pic_path = cover_dl
             # 确保实际下载的封面的url与即将写入到movie.info中的一致
             if cover != movie.info.cover:
@@ -505,192 +666,17 @@ def RunNormalMode(all_movies):
                 actual_ext = os.path.splitext(pic_path)[1]
                 movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
 
-            process_poster(movie)
-
-            check_step(True)
-
-            if Cfg().summarizer.extra_fanarts.enabled:
-                scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                inner_bar.set_description('下载剧照')
-                if movie.info.preview_pics:
-                    extrafanartdir = movie.save_dir + '/extrafanart'
-                    os.mkdir(extrafanartdir)
-                    for (id, pic_url) in enumerate(movie.info.preview_pics):
-                        inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
-                                                                                                                                
-                        fanart_destination = f"{extrafanartdir}/{id}.png"
-                        try:
-                            info = download(pic_url, fanart_destination)
-                            if valid_pic(fanart_destination):
-                                filesize = get_fmt_size(pic_path)
-                                width, height = get_pic_size(pic_path)
-                                elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
-                                speed = get_fmt_size(info['rate']) + '/s'
-                                logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                            else:
-                                check_step(False, f"下载剧照{id}: {pic_url}失败")
-                        except:
-                            check_step(False, f"下载剧照{id}: {pic_url}失败")
-                        time.sleep(scrape_interval)
-                check_step(True)
-
-            inner_bar.set_description('写入NFO')
-            write_nfo(movie.info, movie.nfo_file)
-            check_step(True)
-            if Cfg().summarizer.move_files:
-                inner_bar.set_description('移动影片文件')
-                movie.rename_files(Cfg().summarizer.path.hard_link)
-                check_step(True)
-                logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
-            else:
-                logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
-
-            if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
-                time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
-            return_movies.append(movie)
-        # except Exception as e:
-        #     logger.debug(e, exc_info=True)
-        #     logger.error(f'整理失败: {e}')
-        finally:
-            inner_bar.close()
-    return return_movies
-
-
-def RunNormalModeWithCallback(all_movies, progress_callback=None, stop_flag=None):
-    """支持进度回调的整理模式，用于WebUI"""
-    import asyncio
-
-    def check_step(result, msg='步骤错误'):
-        """检查一个整理步骤的结果"""
-        if result:
-            return True
-        else:
-            raise Exception(msg + '\n')
-
-    async def send_callback(data):
-        """发送进度回调"""
-        if progress_callback:
-            try:
-                await progress_callback(data)
-            except Exception as e:
-                logger.debug(f"进度回调失败: {e}")
-
-    def sync_send_callback(data):
-        """同步发送进度回调"""
-        if progress_callback:
-            try:
-                loop = asyncio.new_event_loop()
-                loop.run_until_complete(send_callback(data))
-                loop.close()
-            except Exception as e:
-                logger.debug(f"进度回调失败: {e}")
-
-    total_step = 6
-    if Cfg().translator.engine:
-        total_step += 1
-    if Cfg().summarizer.extra_fanarts.enabled:
-        total_step += 1
-
-    return_movies = []
-    for movie in all_movies:
-        # 检查停止信号
-        if stop_flag and stop_flag.is_set():
-            sync_send_callback({
-                "type": "task_stopped",
-                "message": "任务已被用户停止"
-            })
-            break
-
-        try:
-            # 初始化本次循环要整理影片任务
-            filenames = [os.path.split(i)[1] for i in movie.files]
-            movie_id = movie.dvdid or movie.cid or "未知"
-
-            logger.info('正在整理: ' + ', '.join(filenames))
-
-            # 发送开始处理回调
-            sync_send_callback({
-                "type": "movie_start",
-                "dvdid": movie_id,
-                "files": movie.files,
-                "total_steps": total_step
-            })
-
-            step_index = 0
-
-            # 步骤1: 启动并发任务
-            sync_send_callback({"type": "step", "step": "启动并发任务", "step_index": step_index})
-            try:
-                all_info = parallel_crawler(movie, None)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 并发抓取失败: {type(e).__name__}: {e}')
-                raise
-            msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
-            check_step(all_info, msg)
-            step_index += 1
-
-            # 步骤2: 汇总数据
-            sync_send_callback({"type": "step", "step": "汇总数据", "step_index": step_index})
-            try:
-                has_required_keys = info_summary(movie, all_info)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 汇总数据失败: {type(e).__name__}: {e}')
-                raise
-            check_step(has_required_keys)
-            step_index += 1
-
-            # 步骤3: 翻译（如果启用）
-            if Cfg().translator.engine:
-                sync_send_callback({"type": "step", "step": "翻译影片信息", "step_index": step_index})
-                try:
-                    success = translate_movie_info(movie.info)
-                except Exception as e:
-                    logger.error(f'[{movie_id}] 步骤 {step_index} 翻译失败: {type(e).__name__}: {e}')
-                    raise
-                check_step(success)
-                step_index += 1
-
-            # 步骤4: 生成文件名
-            sync_send_callback({"type": "step", "step": "生成文件名", "step_index": step_index})
-            try:
-                generate_names(movie)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 生成文件名失败: {type(e).__name__}: {e}')
-                raise
-            check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
-            if not os.path.exists(movie.save_dir):
-                os.makedirs(movie.save_dir)
-            step_index += 1
-
-            # 步骤5: 下载封面
-            sync_send_callback({"type": "step", "step": "下载封面图片", "step_index": step_index})
-            try:
-                if Cfg().summarizer.cover.highres:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
-                else:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 下载封面失败: {type(e).__name__}: {e}')
-                raise
-            check_step(cover_dl, '下载封面图片失败')
-            cover, pic_path = cover_dl
-            if cover != movie.info.cover:
-                movie.info.cover = cover
-            if pic_path != movie.fanart_file:
-                movie.fanart_file = pic_path
-                actual_ext = os.path.splitext(pic_path)[1]
-                movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
-
             try:
                 process_poster(movie)
             except Exception as e:
                 logger.error(f'[{movie_id}] 步骤 {step_index} 处理封面失败: {type(e).__name__}: {e}')
                 raise
+            hook.advance()
             step_index += 1
 
             # 步骤6: 下载剧照（如果启用）
             if Cfg().summarizer.extra_fanarts.enabled:
-                sync_send_callback({"type": "step", "step": "下载剧照", "step_index": step_index})
+                hook.step(step_index, '下载剧照')
                 scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
                 if movie.info.preview_pics:
                     extrafanartdir = movie.save_dir + '/extrafanart'
@@ -702,47 +688,51 @@ def RunNormalModeWithCallback(all_movies, progress_callback=None, stop_flag=None
                         try:
                             info = download(pic_url, fanart_destination)
                             if valid_pic(fanart_destination):
-                                filesize = get_fmt_size(pic_path)
-                                width, height = get_pic_size(pic_path)
+                                filesize = get_fmt_size(fanart_destination)
+                                width, height = get_pic_size(fanart_destination)
                                 elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
                                 speed = get_fmt_size(info['rate']) + '/s'
                                 logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                        except:
-                            logger.debug(f"下载剧照{id}: {pic_url}失败")
+                            else:
+                                logger.warning(f"下载剧照{id}: {pic_url}失败")
+                        except Exception:
+                            logger.warning(f"下载剧照{id}: {pic_url}失败")
                         time.sleep(scrape_interval)
+                hook.advance()
                 step_index += 1
 
             # 步骤7: 写入NFO
-            sync_send_callback({"type": "step", "step": "写入NFO", "step_index": step_index})
+            hook.step(step_index, '写入NFO')
             try:
                 write_nfo(movie.info, movie.nfo_file)
             except Exception as e:
                 logger.error(f'[{movie_id}] 步骤 {step_index} 写入NFO失败: {type(e).__name__}: {e}')
                 raise
+            hook.advance()
             step_index += 1
 
             # 步骤8: 移动文件
+            already_exists = False
             if Cfg().summarizer.move_files:
-                sync_send_callback({"type": "step", "step": "移动影片文件", "step_index": step_index})
+                hook.step(step_index, '移动影片文件')
                 try:
                     movie.rename_files(Cfg().summarizer.path.hard_link)
+                except FileExistsError:
+                    logger.info(f'[{movie_id}] 目标文件已存在，跳过移动并视为成功: {movie.save_dir}')
+                    already_exists = True
                 except Exception as e:
                     logger.error(f'[{movie_id}] 步骤 {step_index} 移动文件失败: {type(e).__name__}: {e}')
                     raise
-                logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
+                hook.advance()
+                if not already_exists:
+                    logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
             else:
                 logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
             step_index += 1
 
-            # 发送完成回调
-            callback_data = {
-                "type": "movie_complete",
-                "dvdid": movie_id,
-                "success": True
-            }
-            if Cfg().summarizer.move_files and movie.save_dir:
-                callback_data["save_dir"] = movie.save_dir
-            sync_send_callback(callback_data)
+            save_dir = movie.save_dir if Cfg().summarizer.move_files and movie.save_dir else None
+            hook.movie_complete(movie, movie_id, success=True, save_dir=save_dir,
+                                already_exists=already_exists)
 
             if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
                 time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
@@ -751,7 +741,6 @@ def RunNormalModeWithCallback(all_movies, progress_callback=None, stop_flag=None
 
         except Exception as e:
             import traceback
-            movie_id = movie.dvdid or movie.cid or "未知"
             error_type = type(e).__name__
             error_msg = f'{error_type}: {e}'
             # 对于 IndexError 等常见错误，打印完整堆栈便于调试
@@ -761,15 +750,20 @@ def RunNormalModeWithCallback(all_movies, progress_callback=None, stop_flag=None
             else:
                 logger.error(f'整理失败 [{movie_id}]: {error_msg}')
                 logger.debug(f'堆栈追踪:\n{traceback.format_exc()}')
-            # 发送失败回调
-            sync_send_callback({
-                "type": "movie_complete",
-                "dvdid": movie_id,
-                "success": False,
-                "error": error_msg
-            })
+            hook.movie_complete(movie, movie_id, success=False, error=error_msg)
 
+    hook.end_batch()
     return return_movies
+
+
+def RunNormalMode(all_movies):
+    """普通整理模式(CLI)。单部影片失败会记录并继续处理下一部"""
+    return _scrape_movies(all_movies, TqdmProgress())
+
+
+def RunNormalModeWithCallback(all_movies, progress_callback=None, stop_flag=None):
+    """支持进度回调的整理模式，用于WebUI与定时任务"""
+    return _scrape_movies(all_movies, CallbackProgress(progress_callback), stop_flag=stop_flag)
 
 
 def download_cover(covers, fanart_path, big_covers=[]):
@@ -832,12 +826,7 @@ def entry():
         print(e.errors())
         exit(1)
 
-    global actressAliasMap
-    if Cfg().crawler.normalize_actress_name:
-        actressAliasFilePath = resource_path("data/actress_alias.json")
-        with open(actressAliasFilePath, "r", encoding="utf-8") as file:
-            actressAliasMap = json.load(file)
-
+    ensure_alias_map_loaded()
     colorama.init(autoreset=True)
 
     # 检查更新

@@ -67,8 +67,10 @@ def scheduled_scan_callback(include_failed: bool = True, failed_records: list = 
         movies = scan_movies(input_dir)
         logger.info(f"扫描到 {len(movies)} 部影片")
 
-        # 过滤已成功的记录
+        # 过滤已成功的记录；未启用失败重试时跳过此前失败的记录
         movies_to_process = []
+        if failed_records:
+            logger.debug(f"失败重试已启用，历史失败记录 {len(failed_records)} 条")
 
         for movie in movies:
             key = movie.dvdid or movie.cid
@@ -76,6 +78,10 @@ def scheduled_scan_callback(include_failed: bool = True, failed_records: list = 
             if key and record and record.status == 'success':
                 skipped_count += 1
                 logger.debug(f"跳过已成功的影片: {key}")
+                continue
+            if not include_failed and key and record and record.status == 'failed':
+                skipped_count += 1
+                logger.debug(f"跳过此前失败的影片（未启用失败重试）: {key}")
                 continue
             movies_to_process.append(movie)
 
@@ -108,12 +114,8 @@ def scheduled_scan_callback(include_failed: bool = True, failed_records: list = 
             if data.get("type") == "movie_complete":
                 dvdid = data.get("dvdid")
                 if dvdid:
-                    error = data.get("error", "")
-                    # 如果错误是文件已存在，检查是否应该视为成功
-                    if "File exists" in error or "file exists" in error.lower():
-                        # 文件已存在于目标位置，可能是之前已经处理过
-                        # 这种情况下，如果源文件已不存在于输入目录，说明之前已成功移动
-                        # 将其标记为成功
+                    if data.get("already_exists"):
+                        # 目标文件已存在（此前已成功整理过），视为成功
                         scheduler.history.mark_success(dvdid)
                         save_dir = data.get("save_dir", "")
                         if save_dir:
@@ -127,7 +129,7 @@ def scheduled_scan_callback(include_failed: bool = True, failed_records: list = 
                             scheduler.history.update_output_dir(dvdid, save_dir)
                         success_count += 1
                     else:
-                        scheduler.history.mark_failed(dvdid, error)
+                        scheduler.history.mark_failed(dvdid, data.get("error", ""))
                         failed_count += 1
 
         logger.info(f"开始刮削 {len(movies_to_process)} 部影片...")
@@ -164,8 +166,9 @@ async def lifespan(app: FastAPI):
 
     # 尝试导入爬虫模块
     try:
-        from avradar.__main__ import import_crawlers
+        from avradar.__main__ import import_crawlers, ensure_alias_map_loaded
         import_crawlers()
+        ensure_alias_map_loaded()  # 启动即预热，尽早暴露别名表文件缺失
     except Exception as e:
         logger.warning(f"导入爬虫模块失败: {e}")
 
