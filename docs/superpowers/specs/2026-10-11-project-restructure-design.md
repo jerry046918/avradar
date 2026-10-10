@@ -138,15 +138,19 @@ def record_outcome(history: ScanHistory, outcome: ScanOutcome) -> 'success' | 'f
 ### 5.2 server 瘦身
 
 - `scheduled_scan_callback` 整体移至 `scheduler/flow.py`（命名 `run_scheduled_scan`，签名不变）；server 的 lifespan 改为 `scheduler.set_scan_callback(run_scheduled_scan)`
-- `create_default_config` 改为以 `data/config.yml` 为唯一模板源：读取模板文本，将 `output_folder_pattern` 的输出根注入为解析后的 media 目录（`AVRADAR_MEDIA_DIR`/`JAVSP_MEDIA_DIR` env，默认 `/app/media`），写入目标路径。实现时核查 `data/config.yml` 内容与 `api/config.py` 的模板服务路径，确保占位符不泄漏进 WebUI 模板
+- `create_default_config` 改为模板文件单源：新增 `data/config.default.yml`（内容 = 原内嵌 YAML 的求值结果，`{media_dir}` 为字面占位符），server 读取模板并 `replace('{media_dir}', media_dir)`（`AVRADAR_MEDIA_DIR`/`JAVSP_MEDIA_DIR` env，默认 `/app/media`）。【计划期修正：直接复用 `data/config.yml` 会改变生成默认值——两者在 scheduler 开关/hard_link/webui.host 三处不同，违反零行为变化；以 golden-diff 保证新旧输出逐字节一致】
 
 ### 5.3 api/fsops.py
 
-从 `api/scheduler.py` 迁出：`_delete_allowed_roots`、`_within_any_root`、`_is_safe_to_delete_dir`、`_cleanup_empty_parents`、`_find_output_dir_by_hardlink`、`_find_output_dir_by_template`（`_output_root` 保留在 scheduler 路由，因属配置读取）。路由与测试 import 同步更新。
+从 `api/scheduler.py` 迁出：`_output_root`、`_delete_allowed_roots`、`_within_any_root`、`_is_safe_to_delete_dir`、`_cleanup_empty_parents`、`_find_output_dir_by_hardlink`、`_find_output_dir_by_template`。【计划期修正：`_output_root` 一并迁入 fsops——它是其余助手的公共依赖，留在 scheduler 路由会造成 fsops↔scheduler 循环导入】路由与测试 import 同步更新。
 
 ### 5.4 角标图惰性加载
 
 `SUBTITLE_MARK_FILE`/`UNCENSORED_MARK_FILE` 从模块级 `Image.open` 改为 `process_poster` 内按需加载（`functools.cache`），消除导入时资源占用。
+
+### 5.6 顺手修复的现存缺陷（计划期实证）
+
+- `UseJavDBCover` 从未被导入进 `__main__` 命名空间（已验证 `hasattr=False`），`info_summary` 的 javdb 封面分支一旦触发即 NameError；`core/summarizer.py` 显式导入该枚举即修复。
 
 ### 5.5 仓库根目录清理
 

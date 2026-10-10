@@ -72,14 +72,39 @@ Notes: the image runs as non-root (build args `UID`/`GID`, default 1000; overrid
 ## Architecture
 
 ### Entry Points
-- `avradar/__main__.py`: CLI entry point with `entry()` function
+- `avradar/cli.py`: CLI interaction layer with `entry()` function (called by the thin `avradar/__main__.py` shell; pyproject entry `avradar.__main__:entry`)
 - `avradar/server.py`: WebUI FastAPI server entry point
 
-### Core Processing Pipeline (`__main__.py`)
-- `parallel_crawler()`: Multi-threaded scraping from multiple sites
-- `info_summary()`: Aggregates data from all sources into final MovieInfo
-- `RunNormalMode()`: Main processing pipeline for all movies
-- `RunNormalModeWithCallback()`: Pipeline variant for WebUI with progress callbacks
+### Package Layout & Dependency Rules
+```
+avradar/
+├── cli.py / __main__.py   # CLI 交互层（终端副作用只在此发生）；__main__ 为薄壳
+├── scanner.py             # 扫描文件夹、识别番号 → Movie 列表
+├── core/                  # 刮削域核心（CLI/WebUI/定时三方共用，零展示层依赖、零导入副作用）
+│   ├── registry.py        #   import_crawlers：按配置动态导入爬虫
+│   ├── crawler.py         #   parallel_crawler：多线程并发抓取
+│   ├── summarizer.py      #   info_summary：多源数据汇总
+│   ├── naming.py          #   generate_names + 文件名合法化/截断
+│   ├── pipeline.py        #   _scrape_movies 七步管线 + run_normal_mode(_with_callback)
+│   ├── progress.py        #   TqdmProgress / CallbackProgress 进度适配器
+│   ├── alias.py           #   女优别名表
+│   ├── artwork.py         #   封面下载/海报处理
+│   └── translate.py       #   翻译服务
+├── utils/                 # strings / fs / images / misc 通用工具（无内部依赖）
+├── scheduler/             # scheduler.py(线程调度) + history.py(扫描历史+进度事件记录器)
+│                          # + logs.py(执行日志) + flow.py(定时扫描用例 run_scheduled_scan)
+├── task_manager.py / progress_tracker.py
+├── api/                   # 路由 + fsops.py(文件删除安全助手)
+├── web/                   # 站点爬虫（parse_data 契约）+ base + exceptions + proxyfree
+└── webui/                 # 前端静态 SPA
+```
+Dependency direction: `utils → (none)`; `config/datatype/avid → utils/config`; `web → config/datatype`; `core → config/datatype/utils/web.base/nfo/cropper`; `scanner → config/datatype/avid/utils`; `scheduler → core/scanner`; `server/api/task_manager` never import `cli` or `__main__`; only `cli` touches terminal side effects (print hijack, pretty_errors, stdout reconfigure).
+
+### Core Processing Pipeline (`avradar/core/`)
+- `crawler.parallel_crawler()`: Multi-threaded scraping from multiple sites
+- `summarizer.info_summary()`: Aggregates data from all sources into final MovieInfo
+- `pipeline.run_normal_mode()`: Main processing pipeline for all movies (CLI)
+- `pipeline.run_normal_mode_with_callback()`: Pipeline variant for WebUI/scheduled scans with progress callbacks
 
 ### Core Data Types (`avradar/datatype.py`)
 - `Movie`: Represents a video file with its ID (dvdid/cid), associated files, and scraped info
@@ -132,10 +157,11 @@ FastAPI-based web interface with:
 **Supporting Modules**:
 - `progress_tracker.py`: WebSocket-based progress broadcasting with `MovieProgress`, `TaskProgress`
 - `task_manager.py`: Async task execution management via `TaskManager` singleton
-- `scheduler.py`: Scheduled scanning with retry for failed items
-  - `ScanHistory`: Tracks scraping results (pending, success, failed)
-  - `ExecutionLogManager`: Stores task execution logs in JSON
-  - `ScanScheduler`: Background thread for scheduled scanning
+- `scheduler/scheduler.py`: Scheduled scanning with retry for failed items
+  - `scheduler/history.py`: `ScanHistory` tracks scraping results (pending, success, failed); `classify_progress_event`/`record_outcome` convert progress events into history records (shared by task_manager and scheduled scans)
+  - `scheduler/logs.py`: `ExecutionLogManager` stores task execution logs in JSON
+  - `scheduler/flow.py`: `run_scheduled_scan` use case (scan → filter by history → scrape → record)
+  - `scheduler/scheduler.py`: `ScanScheduler` background thread for scheduled scanning
 
 **Frontend** (`avradar/webui/`):
 - Four-page hash-routed SPA: dashboard / library / crawlers / settings (`#/dashboard` etc.)
@@ -150,12 +176,12 @@ FastAPI-based web interface with:
 - JS unit tests: `unittest/js/yaml.test.mjs` (run with `node`, wired into CI)
 
 ### Key Processing Flow
-1. `scan_movies()`: Scans directory for video files
-2. `get_id()`: Extracts video ID from filename
-3. `parallel_crawler()`: Scrapes all configured sites in parallel
-4. `info_summary()`: Merges data based on configured priority
-5. `generate_names()`: Generates output paths from template patterns
-6. `write_nfo()`: Creates NFO file with final metadata
+1. `scanner.scan_movies()`: Scans directory for video files
+2. `avid.get_id()`: Extracts video ID from filename
+3. `core.crawler.parallel_crawler()`: Scrapes all configured sites in parallel
+4. `core.summarizer.info_summary()`: Merges data based on configured priority
+5. `core.naming.generate_names()`: Generates output paths from template patterns
+6. `nfo.write_nfo()`: Creates NFO file with final metadata
 
 ### Web Exceptions (`avradar/web/exceptions.py`)
 - `CrawlerError`: Base class for all crawler errors
@@ -230,7 +256,7 @@ else:
 ## Debugging Tips
 
 1. **Enable debug logging**: Set logging level to DEBUG to see full stack traces
-2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `__main__.py`
+2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `avradar/core/registry.py`
 3. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
 4. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
 5. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)
