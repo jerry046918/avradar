@@ -5,7 +5,6 @@ import logging
 
 from avradar.web.base import Request, resp2html, apply_custom_cookies
 from avradar.web.exceptions import *
-from avradar.func import *
 from avradar.avid import guess_av_type
 from avradar.config import Cfg, CrawlerID
 from avradar.datatype import MovieInfo, GenreMap
