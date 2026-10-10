@@ -531,7 +531,7 @@ class TqdmProgress:
 
 
 class CallbackProgress:
-    """WebUI(进度回调)适配器；事件名与 payload 契约与前端 webui/js/app.js 保持一致"""
+    """WebUI(进度回调)适配器；事件名与 payload 契约与前端 webui/js/ws.js 的 progress 消息保持一致"""
     def __init__(self, progress_callback):
         self.cb = progress_callback
         self._queue = queue.Queue()

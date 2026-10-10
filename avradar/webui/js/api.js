@@ -38,7 +38,7 @@ export function getToken() {
 
 export function setToken(token) {
     localStorage.setItem(TOKEN_KEY, token);
-    // 令牌变更后 WS 需用新 token 重连（对应旧 TokenManager.set 的重连行为）
+    // 令牌变更后 WS 需用新 token 重连
     reconnect();
 }
 

@@ -137,8 +137,16 @@ FastAPI-based web interface with:
   - `ScanScheduler`: Background thread for scheduled scanning
 
 **Frontend** (`avradar/webui/`):
-- Vanilla JS single-page application
-- WebSocket connection (`/ws/progress`) for real-time progress updates
+- Four-page hash-routed SPA: dashboard / library / crawlers / settings (`#/dashboard` etc.)
+- ES modules, zero build step:
+  - `js/main.js`: router (unknown hash falls back to dashboard), nav wiring, `beforeLeave` dirty-page guard
+  - `js/store.js`: tiny pub/sub state store; pages subscribe to slices (`taskProgress`, `wsConnected`, ...)
+  - `js/api.js`: grouped API client (config/crawlers/tasks/files/scheduler); token injected per request
+  - `js/ws.js`: WebSocket client (`/ws/progress`) with exponential backoff reconnect; progress messages land in `store.taskProgress`
+  - `js/ui/`: shared widgets — `dom.js` (el helper), `toast.js`, `modal.js`, `cover.js`, `yaml.js`
+  - `js/pages/`: page modules implementing the `mount(container)` / `unmount()` protocol
+- Dark theme via CSS custom properties (`css/tokens.css`); layered `base.css` / `components.css` / `pages.css`
+- JS unit tests: `unittest/js/yaml.test.mjs` (run with `node`, wired into CI)
 
 ### Key Processing Flow
 1. `scan_movies()`: Scans directory for video files
