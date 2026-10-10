@@ -7,9 +7,10 @@
 //     见过 running 后展示，否则整卡隐藏不留占位
 //   - 最近刮削：/scheduler/records 前 6 条横向卡片；taskProgress 终态迁移自动刷新；
 //     封面探测/回收统一走 ui/cover.js（.jpg→.png→.webp，blob 按渲染代数键控）
-//   - 扫描 CTA：模态内 /files/browse 逐级浏览（含返回上级）→ /config 取
-//     output_folder_pattern 做输出路径预览 → /tasks/scan + /tasks/start
-//     （scan 响应的 movies 原样透传给 start）
+//   - 扫描 CTA：配置了 scanner.input_directory 时直达确认视图（/config 取
+//     input_directory + output_folder_pattern 做输出预览）；未配置/读取失败
+//     回退 /files/browse 逐级浏览（含返回上级）→ /tasks/scan + /tasks/start
+//     （scan 响应的 movies 原样透传给 start；确认视图可随时「更换目录」）
 // 渲染纪律：动态内容一律经 dom.js 的 el() 以文本子节点写入（等价 escapeHtml），
 //   不拼 HTML 字符串；封面 blob URL 于重渲染/卸载前统一 revoke
 import { api } from '../api.js';
@@ -358,7 +359,22 @@ function recordCard(r, cgen, pattern) {
 function openScanModal() {
     const body = el('div', {});
     openModal({ title: '扫描媒体目录', body });
-    renderBrowseView(body);
+    body.replaceChildren(el('div', { className: 'dash-muted' }, '读取配置…'));
+    (async () => {
+        let inputDir = null;
+        try {
+            const data = await api.config.get();
+            inputDir = data?.config?.scanner?.input_directory || null;
+        } catch (e) {   // 配置读取失败 → 回退目录浏览，与未配置同路径
+            inputDir = null;
+        }
+        if (!body.isConnected) return;   // 模态已关闭则作废
+        if (inputDir) {
+            renderConfirmView(body, inputDir);   // 设置页已选过输入目录：跳过目录浏览直达确认
+        } else {
+            renderBrowseView(body);
+        }
+    })();
 }
 
 /** 目录逐级浏览：当前路径 + 返回上级 + 子目录列表 + 选定当前目录 */
@@ -426,7 +442,7 @@ async function renderConfirmView(body, root) {
                 el('div', { className: 'scan-field-label' }, '输出路径预览（{num} 等变量原样保留）'),
                 el('code', { className: 'scan-path-value' }, preview)),
             el('div', { className: 'scan-actions' },
-                el('button', { className: 'btn ghost', onClick: () => renderBrowseView(body, root) }, '重选目录'),
+                el('button', { className: 'btn ghost', onClick: () => renderBrowseView(body, root) }, '更换目录'),
                 startBtn)));
 }
 
