@@ -1,6 +1,6 @@
 # ============ Stage 1: builder ============
 FROM python:3.12-slim AS builder
-ARG AVRADAR_VERSION=dev
+ARG AVRADAR_VERSION=0.0.0.dev0
 # hatch-vcs 经由 setuptools-scm 识别此环境变量，使无 .git 的构建上下文也能注入真实版本号
 ENV SETUPTOOLS_SCM_PRETEND_VERSION=${AVRADAR_VERSION}
 WORKDIR /app
@@ -10,11 +10,12 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock ./
 # wheel 构建需要源码目录（[tool.hatch.build.targets.wheel] packages=["avradar"]）
 COPY avradar/ ./avradar/
-RUN uv pip install --system --no-cache -i https://mirrors.aliyun.com/pypi/simple .
+# 镜像源史：tuna 证书 2026-10-10 过期；aliyun 缺 uv.lock 钉住的个别 wheel —— 直连 pypi.org 最稳
+RUN uv pip install --system --no-cache -i https://pypi.org/simple .
 
 # ============ Stage 2: runtime ============
 FROM python:3.12-slim
-ARG AVRADAR_VERSION=dev
+ARG AVRADAR_VERSION=0.0.0.dev0
 ARG UID=1000
 ARG GID=1000
 LABEL org.opencontainers.image.title="AVRadar WebUI" \
