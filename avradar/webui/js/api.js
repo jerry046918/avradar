@@ -2,13 +2,33 @@
  * AVRadar API 客户端
  */
 
+/**
+ * 访问令牌管理：服务器配置了 token 时，所有 API 请求与 WebSocket 连接都携带
+ */
+const TokenManager = {
+    KEY: 'avradar_token',
+
+    get() {
+        return localStorage.getItem(this.KEY) || '';
+    },
+
+    set(token) {
+        localStorage.setItem(this.KEY, token);
+        // 令牌变更后重连 WebSocket（新令牌通过连接 URL 携带）
+        if (window.wsClient) {
+            window.wsClient.clearReconnectTimer();
+            window.wsClient.connect();
+        }
+    }
+};
+
 const API = {
     baseUrl: '/api',
 
     /**
-     * 发送 HTTP 请求
+     * 发送 HTTP 请求（401 时提示输入令牌并重试一次）
      */
-    async request(method, path, data = null) {
+    async request(method, path, data = null, _retried = false) {
         const options = {
             method,
             headers: {
@@ -16,12 +36,26 @@ const API = {
             }
         };
 
+        const token = TokenManager.get();
+        if (token) {
+            options.headers['X-API-Token'] = token;
+        }
+
         if (data && (method === 'POST' || method === 'PUT')) {
             options.body = JSON.stringify(data);
         }
 
         try {
             const response = await fetch(`${this.baseUrl}${path}`, options);
+
+            if (response.status === 401 && !_retried) {
+                const input = window.prompt('访问被拒绝(401)。请输入 AVRadar 访问令牌：');
+                if (input) {
+                    TokenManager.set(input.trim());
+                    return API.request(method, path, data, true);
+                }
+            }
+
             const result = await response.json();
 
             if (!response.ok) {

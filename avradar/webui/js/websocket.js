@@ -16,7 +16,9 @@ class WSClient {
      */
     connect() {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${window.location.host}/ws/progress`;
+        const token = localStorage.getItem('avradar_token') || '';
+        const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+        const wsUrl = `${protocol}//${window.location.host}/ws/progress${qs}`;
 
         try {
             this.ws = new WebSocket(wsUrl);

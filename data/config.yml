@@ -24,7 +24,7 @@ scanner:
 network:
   proxy_server: null
   retry: 3
-  timeout: 30s
+  timeout: PT30S
   proxy_free: {}
 
 crawler:
@@ -47,7 +47,7 @@ crawler:
     - actress
   hardworking: false
   respect_site_avid: true
-  sleep_after_scraping: 0s
+  sleep_after_scraping: PT0S
   use_javdb_cover: "fallback"
   normalize_actress_name: false
 
@@ -87,7 +87,7 @@ summarizer:
     basename_pattern: "{num}-fanart"
   extra_fanarts:
     enabled: false
-    scrap_interval: 1s
+    scrap_interval: PT1S
 
 translator:
   engine: null
@@ -104,6 +104,8 @@ webui:
   host: 0.0.0.0
   port: 8080
   auto_open_browser: false
+  # 访问令牌：设置后 WebUI 所有 API 与 WebSocket 均要求携带；留空 = 不鉴权
+  token: null
 
 scheduler:
   enabled: false

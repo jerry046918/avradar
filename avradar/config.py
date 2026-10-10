@@ -40,9 +40,10 @@ class CrawlerCookies(BaseConfig):
 
 
 class WebUIConfig(BaseConfig):
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8080
     auto_open_browser: bool = False
+    token: str | None = None
 
 
 class SchedulerConfig(BaseConfig):
@@ -243,7 +244,9 @@ def get_config_source():
             else:
                 args.config = resource_path('config.yml')
     sources.append(FileSource(file=args.config))
-    sources.append(EnvSource(prefix='AVRADAR_', allow_all=True))
+    # nested_separator='__'：使 AVRADAR_WEBUI__HOST=0.0.0.0 之类的嵌套环境变量
+    # 覆盖真正生效（confz 默认以 '.' 为分隔符，'__' 形式此前被静默忽略）
+    sources.append(EnvSource(prefix='AVRADAR_', allow_all=True, nested_separator='__'))
     sources.append(CLArgSource(prefix='o'))
     return sources
 

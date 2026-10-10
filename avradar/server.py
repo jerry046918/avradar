@@ -5,11 +5,12 @@ import sys
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, APIRouter, Depends
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
+
+from avradar.api import auth
 
 from avradar.config import Cfg
 from avradar.progress_tracker import get_tracker
@@ -207,27 +208,25 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# 添加CORS支持
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# 注册API路由
-app.include_router(config.router, prefix="/api/config", tags=["配置"])
-app.include_router(crawlers.router, prefix="/api/crawlers", tags=["爬虫"])
-app.include_router(tasks.router, prefix="/api/tasks", tags=["任务"])
-app.include_router(files.router, prefix="/api/files", tags=["文件"])
-app.include_router(scheduler_api.router, prefix="/api/scheduler", tags=["定时任务"])
+# 注册API路由：统一挂到带令牌鉴权的 api_router 下（/health 与静态页面豁免）
+# 前端与 API 同源部署，无需 CORS
+api_router = APIRouter(dependencies=[Depends(auth.verify_token)])
+api_router.include_router(config.router, prefix="/config", tags=["配置"])
+api_router.include_router(crawlers.router, prefix="/crawlers", tags=["爬虫"])
+api_router.include_router(tasks.router, prefix="/tasks", tags=["任务"])
+api_router.include_router(files.router, prefix="/files", tags=["文件"])
+api_router.include_router(scheduler_api.router, prefix="/scheduler", tags=["定时任务"])
+app.include_router(api_router, prefix="/api")
 
 
 # WebSocket端点
 @app.websocket("/ws/progress")
 async def websocket_progress(websocket: WebSocket):
     """WebSocket端点，用于实时推送进度"""
+    if not auth.ws_token_ok(websocket):
+        # accept 之前关闭，握手被拒（前端会走重连循环，用户补填 token 后恢复）
+        await websocket.close(code=4401)
+        return
     await tracker.connect(websocket)
     try:
         while True:
@@ -459,10 +458,11 @@ other:
   auto_update: false
 
 webui:
-  host: 0.0.0.0
+  host: 127.0.0.1
   port: 8080
   auto_open_browser: false
-  media_dir: "{media_dir}"
+  # 访问令牌：设置后 WebUI 所有 API 与 WebSocket 均要求携带；留空 = 不鉴权
+  # token: "change-me"
 
 scheduler:
   enabled: false
