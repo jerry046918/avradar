@@ -1,12 +1,16 @@
-// 旧版界面壳：注入旧 index.html 正文 DOM + 动态加载旧三件套脚本
-// 旧 app.js 是 DOMContentLoaded->initApp 的一次性全局经典脚本，
-// 不能作为模块常驻引入（新骨架 DOM 会让它当场崩），因此：
-//   mount   -> 注入旧 DOM -> 依次加载 api.js -> websocket.js -> legacy/app.js
-//              （每个 await onload 再下一个，模块级标记保证只执行一次）
-//              -> 全部就绪后手动调全局 initApp()（DOMContentLoaded 早已触发）
-//   unmount -> 仅移除旧 DOM（由路由清空 main 完成）；脚本与全局变量保留，
-//              下次 mount 重注 DOM 后再调 initApp()
+// 旧版界面壳：注入旧 index.html 正文 DOM + 动态加载旧 app.js + 新模块桥
+// 旧 app.js 是 DOMContentLoaded->initApp 的一次性全局经典脚本，引用三个全局：
+//   API（31 处调用）/ TokenManager / wsClient（on('progress') 且 initWebSocket 无条件
+//   调 wsClient.connect()）。旧 api.js / websocket.js 已删除、由新模块（api.js / ws.js）
+//   取代，这些全局由本文件装桥供给：
+//     mount   -> 注入旧 DOM -> 装桥（每次重装，wsClient 处理器清空防累积）
+//                -> 动态加载旧 legacy/app.js（仅一次，await onload）-> 手动 initApp()
+//     unmount -> 退订 store 转发 + 清空处理器 + closeModal()（modal-root 在 #main 外）
+import * as store from '../store.js';
+import * as apiclient from '../api.js';
+import { closeModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
+
 const LEGACY_DOM = `
 <div id="app">
     <header class="header">
@@ -280,9 +284,148 @@ const LEGACY_DOM = `
 </div>
 `;
 
-// 三件套只加载一次（重复加载会因顶层 const/函数声明直接抛错）。
+// ==================== 旧全局桥 ====================
+
+/**
+ * window.API：旧方法名 → 新 api 分组方法。
+ * 映射自旧 app.js 的 31 处 API.* 调用点（config 6 / crawlers 5 / tasks 5 /
+ * files 4 / scheduler 13，去重后按组罗列）；泛用 request() 照旧签名保留。
+ */
+function buildLegacyAPI() {
+    const { api, request } = apiclient;
+    return {
+        request: (method, path, data) => request(method, path, data),
+        config: {
+            get: api.config.get,
+            update: api.config.put,          // 旧 update → 新 put
+            getFolders: api.config.folders,
+            setFolders: api.config.putFolders,
+            save: api.config.save,
+            getTemplate: api.config.template,
+        },
+        crawlers: {
+            list: api.crawlers.list,
+            get: api.crawlers.get,
+            getCookies: api.crawlers.cookies,
+            setCookies: api.crawlers.putCookies,
+            test: api.crawlers.test,
+            testAll: api.crawlers.testAll,
+        },
+        tasks: {
+            scan: api.tasks.scan,
+            start: api.tasks.start,
+            stop: api.tasks.stop,
+            getStatus: api.tasks.status,
+            getProgress: api.tasks.progress,
+        },
+        files: {
+            browse: api.files.browse,
+            list: api.files.list,
+            getMediaDir: api.files.mediaDir,
+            createFolder: api.files.createFolder,
+            image: api.files.image,
+        },
+        scheduler: {
+            getStatus: api.scheduler.status,
+            configure: api.scheduler.configure,
+            trigger: api.scheduler.trigger,
+            getHistory: () => request('GET', '/scheduler/history'),   // 旧端点，新 api 未收录
+            clearHistory: api.scheduler.clearHistory,
+            getRecords: api.scheduler.records,
+            getStatistics: api.scheduler.statistics,
+            deleteRecord: api.scheduler.deleteRecord,
+            clearRecords: api.scheduler.clearRecords,
+            getLogs: api.scheduler.logs,
+            getLog: api.scheduler.logDetail,
+            deleteLog: api.scheduler.deleteLog,
+            clearLogs: api.scheduler.clearLogs,
+            getLogsStatistics: api.scheduler.logsStatistics,
+            batchDeleteFiles: api.scheduler.batchDeleteFiles,
+            backfillOutputDir: api.scheduler.backfillOutputDir,
+        },
+    };
+}
+
+// wsClient 事件桥：旧 emitter 语义（on/off + 多处理器）
+const wsHandlers = new Map();        // evt -> [fn]
+let unsubProgress = null;            // store.taskProgress → 'progress' 事件的转发退订句柄
+let unsubConnState = null;           // wsConnected → 旧页头指示灯的订阅退订句柄
+
+function emit(evt, payload) {
+    (wsHandlers.get(evt) || []).forEach(fn => {
+        try {
+            fn(payload);
+        } catch (e) {
+            console.error(`legacy wsClient handler error [${evt}]:`, e);
+        }
+    });
+}
+
+function buildLegacyWsClient() {
+    return {
+        on(evt, fn) {
+            if (!wsHandlers.has(evt)) wsHandlers.set(evt, []);
+            wsHandlers.get(evt).push(fn);
+        },
+        off(evt, fn) {
+            const arr = wsHandlers.get(evt);
+            if (!arr) return;
+            const i = arr.indexOf(fn);
+            if (i > -1) arr.splice(i, 1);
+        },
+        // 新 ws.js 已随 main.js 常连并自带重连，旧 initWebSocket() 的
+        // wsClient.connect() 与旧 TokenManager.set 的 clearReconnectTimer() 在此吞掉
+        connect() {},
+        disconnect() {},
+        clearReconnectTimer() {},
+        send() {},
+    };
+}
+
+/**
+ * 装桥（每次 mount 重装）。重装前必须清空 wsClient 处理器与 store 转发订阅：
+ * 旧 initApp 每次都重注册 on('progress') 且从不 off，不清会逐次累积。
+ */
+function installBridges() {
+    wsHandlers.clear();
+    unsubProgress?.();
+    unsubConnState?.();
+
+    window.API = buildLegacyAPI();
+    window.TokenManager = {
+        KEY: apiclient.TOKEN_KEY,
+        get: apiclient.getToken,
+        set: apiclient.setToken,      // 内部会触发 WS 按新 token 重连（等价旧行为）
+        clear: apiclient.clearToken,
+    };
+    window.wsClient = buildLegacyWsClient();
+
+    // 'progress' 事件：store.taskProgress → 旧 handler 载荷形状 { data }
+    //（旧 websocket.js 剥掉 type 后透传，handleProgress 读的是 data.data）
+    unsubProgress = store.subscribe('taskProgress', data => emit('progress', { data }));
+
+    // 旧页头 #connection-status 指示灯（旧 websocket.js updateStatus 的职责）；
+    // 订阅即回放现值，mount 后立刻反映当前连接状态
+    unsubConnState = store.subscribe('wsConnected', ok => {
+        const statusEl = document.getElementById('connection-status');
+        if (!statusEl) return;
+        statusEl.querySelector('.status-dot')?.classList.toggle('connected', ok);
+        const text = statusEl.querySelector('.status-text');
+        if (text) text.textContent = ok ? '已连接' : '未连接';
+    });
+
+    // 注：旧代码 wsClient.on('ws-status', fn) 注册后从未被触发——旧实现把连接状态
+    // 发的是 window CustomEvent 而非 emitter 事件。桥保持该语义，不把 wsConnected
+    // 转发为 'ws-status' 事件，避免激活旧页的 HTTP 轮询降级
+    //（其 pollTimer 离开旧页后不会停止，会留下跨页常驻定时器）。
+}
+
+// ==================== 加载与挂载 ====================
+
+// 旧 app.js 只加载一次（重复加载会因顶层 const/函数声明直接抛错）。
 // promise 记忆化：并发 mount 共享同一次加载；失败时清空记忆，下次 mount 可重试。
 let scriptsPromise = null;
+let mountGen = 0;   // I-R1 守卫：加载窗口内快速离开又返回时不 double-initApp
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -294,13 +437,9 @@ function loadScript(src) {
   });
 }
 
-function ensureLegacyScripts() {
+function ensureLegacyApp() {
   if (!scriptsPromise) {
-    scriptsPromise = (async () => {
-      await loadScript('/static/js/api.js');
-      await loadScript('/static/js/websocket.js');
-      await loadScript('/static/js/legacy/app.js');
-    })().catch(e => {
+    scriptsPromise = loadScript('/static/js/legacy/app.js').catch(e => {
       scriptsPromise = null;   // 允许下次 mount 重试
       throw e;
     });
@@ -309,17 +448,21 @@ function ensureLegacyScripts() {
 }
 
 export async function mount(container) {
+  const gen = ++mountGen;
   container.innerHTML = LEGACY_DOM;
+  installBridges();
   try {
-    await ensureLegacyScripts();
+    await ensureLegacyApp();
   } catch (e) {
+    if (gen !== mountGen) return;   // 用户已离开，过期实例不再写错误占位
     console.error(e);
     toast('旧版界面加载失败：' + e.message, 'error');
     container.innerHTML = '<div class="empty-state">旧版脚本加载失败，请检查网络后刷新页面重试</div>';
     return;
   }
-  // 脚本加载期间用户可能已导航离开：旧 DOM 不在文档中则放弃启动
-  if (!document.getElementById('config-tab')?.isConnected) return;
+  // I-R1：脚本加载期间用户可能离开又返回（新 mount 已自行 initApp），
+  // 过期实例放弃启动，否则旧 DOM 重注后 isConnected 检查失效、会 double-initApp
+  if (gen !== mountGen) return;
   // DOMContentLoaded 早已触发，手动启动旧应用（经典脚本顶层函数即全局）
   if (typeof initApp !== 'function') {
     console.error('legacy: 旧 app.js 未定义全局 initApp');
@@ -329,5 +472,13 @@ export async function mount(container) {
 }
 
 export function unmount() {
-  // 仅移除旧 DOM（路由已清空 main）；脚本与全局变量保留给下次 mount
+  // 退订 store 转发并清空处理器；脚本与全局变量保留给下次 mount（只加载一次）
+  unsubProgress?.();
+  unsubProgress = null;
+  unsubConnState?.();
+  unsubConnState = null;
+  wsHandlers.clear();
+  // 页面协议约定：页面拥有打开的 modal 时必须在 unmount 调 closeModal()——
+  // modal-root 在 #main 外，路由清空 #main 带不走遮罩（如 token 重输模态）
+  closeModal();
 }

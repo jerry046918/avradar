@@ -304,6 +304,16 @@
     color: var(--text);
 }
 
+/* ---- WS 断线提示条（顶栏下方，连接恢复后自动隐藏） ---- */
+.ws-banner {
+    padding: var(--space-2) var(--space-4);
+    background: rgba(245, 158, 11, 0.15);
+    border-bottom: 1px solid var(--warning);
+    color: var(--warning);
+    font-size: var(--fs-sm);
+    text-align: center;
+}
+
 /* 手机端顶栏只留标题，导航交给底部 tabbar */
 @media (max-width: 768px) {
     .topbar {

@@ -1,5 +1,11 @@
-// SPA 骨架入口：hash 路由 + 导航高亮
+// SPA 骨架入口：hash 路由 + 导航高亮 + WS 进度通道接线
 // 页面协议：export mount(container) / unmount()
+// 约定：页面拥有打开的 modal 时必须在 unmount 里调 closeModal()——
+//   modal-root 挂在 #main 外，路由清空 #main 带不走遮罩，不清理会残留全屏遮罩挡住下一页
+import { el } from './ui/dom.js';
+import * as store from './store.js';
+import * as ws from './ws.js';
+
 const routes = {
   dashboard: () => import('./pages/dashboard.js'),
   library:   () => import('./pages/library.js'),
@@ -28,4 +34,13 @@ async function route() {
 document.querySelectorAll('.topbar [data-tab], .tabbar [data-tab]').forEach(b =>
   b.addEventListener('click', () => { location.hash = '/' + b.dataset.tab; }));
 window.addEventListener('hashchange', route);
+
+// ---- WS 接线：启动即常连，进度消息由 ws.js 写入 store.taskProgress，各页订阅 ----
+ws.connect();
+
+// ---- 顶栏断线提示条：wsConnected === false 时显示（初始未连接成功前不显示） ----
+const wsBanner = el('div', { className: 'ws-banner', hidden: true }, '连接已断开，重连中…');
+document.querySelector('.topbar')?.after(wsBanner);
+store.subscribe('wsConnected', ok => { wsBanner.hidden = ok !== false; });
+
 route();
