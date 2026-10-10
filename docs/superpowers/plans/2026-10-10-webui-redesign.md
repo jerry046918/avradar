@@ -567,7 +567,7 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 
 - [ ] **Step 1: 选择器**：`api.crawlers.list()`（含 `CRAWLER_INFO` 的 cookie_type）+ `api.config.get().crawler.selection` 合成视图：按类型分组（普通/fc2/cid/getchu/gyutto）；每行 = 启用开关 + 徽章（none=免登录 / login=需 cookie / builtin=内置年龄验证）+ 组内上移/下移按钮（交换数组相邻位）。保存 = 组装 `selection` 对象 → `api.config.put`（schema 校验兜底）→ toast。
 - [ ] **Step 2: 平移现有功能**：单爬虫测试（结果徽章 + 耗时）、全部测试、cookie 查看/编辑（逻辑从 legacy/app.js 对应函数抄，改模块化调用）。
-- [ ] **Step 3: 部署冒烟 + 验收**：改 selection 顺序 → `curl -s .../api/config | grep -A6 selection` 确认落盘；跑一次单爬虫测试；`#/legacy/crawlers` 下线（legacy 路由表删该项）。
+- [ ] **Step 3: 部署冒烟 + 验收**：改 selection 顺序 → `curl -s .../api/config | grep -A6 selection` 确认落盘；跑一次单爬虫测试。**修订（Task 10 质量评审）**：原"`#/legacy/crawlers` 下线（legacy 路由表删该项）"不可行也不必要 —— legacy 是单页整体（initApp 无条件绑定全部内部 tab 的 DOM），按 tab 单独摘除会崩且 Task 12 将整体删除；**legacy 退场统一由 Task 12 承担**，Task 11 的同款步骤同样顺延。
 - [ ] **Step 4: Commit** `feat(webui): crawler selection UI with priority reorder + test/cookie migration`
 
 ---
