@@ -6,6 +6,7 @@ WebUI 重构（2026-10-10/11，12-Task 计划）过程中发现、**计划范围
 
 1. **Cookie PUT 覆盖语义 bug（数据丢失级）** — `avradar/api/crawlers.py` `set_crawler_cookies`（~144-155 行）：GET 全量脱敏返回，PUT 过滤 `******` 后**整表替换**。注释写"不覆盖原值"但实际把被过滤项**删掉**：打开 cookie 模态只加一条新 cookie 会清空该爬虫其余全部 cookie。前端模态已如实提示（crawlers.js）。**修法**：cleaned 与已存 dict 合并而非替换；改完同步更新前端 hint 文案。（来源：Task 10 评审，经两轮独立确认）
 2. **调度器路径扫描无 WS 进度** — 定时扫描/`/scheduler/trigger` 不经 TaskManager/ProgressTracker，前端 auto-refresh/脏标记只对 WebUI 发起的任务生效。修法：scheduler 路径接入 tracker 或加"日志有变"信号。（来源：Task 9 实现期发现）
+3. **`webui.token` 明文回显** — `avradar/api/config.py` `_SECRET_KEYS`（:41）不含 `token`：GET /config 明文返回，设置页 YAML 区明文展示，与表单"不回显令牌"的姿态相悖。**修法**：token 加入 `_SECRET_KEYS`；YAML 区显示 `******`，PUT 侧 `_strip_placeholders` 已会剥离，表单侧留空=不改不受影响。改动一行 + 补 test_webui_auth 断言。（来源：Task 11 评审）
 
 ## 前端
 
