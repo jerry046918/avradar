@@ -460,9 +460,10 @@ export async function mount(container) {
     container.innerHTML = '<div class="empty-state">旧版脚本加载失败，请检查网络后刷新页面重试</div>';
     return;
   }
-  // I-R1：脚本加载期间用户可能离开又返回（新 mount 已自行 initApp），
-  // 过期实例放弃启动，否则旧 DOM 重注后 isConnected 检查失效、会 double-initApp
-  if (gen !== mountGen) return;
+  // 双守卫（Task 6 质量评审 Issue 1）：gen 只在 legacy 重新 mount 时递增，
+  // 离开 legacy 去其他页（unmount 清 DOM 但不动 gen）的情况由 isConnected 兜住，
+  // 两个条件互补 —— 过期实例一律不得对已脱离的 DOM 调 initApp
+  if (gen !== mountGen || !document.getElementById('config-tab')?.isConnected) return;
   // DOMContentLoaded 早已触发，手动启动旧应用（经典脚本顶层函数即全局）
   if (typeof initApp !== 'function') {
     console.error('legacy: 旧 app.js 未定义全局 initApp');
