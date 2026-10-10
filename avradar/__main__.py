@@ -102,62 +102,84 @@ def import_crawlers():
 
 
 # 爬虫是IO密集型任务，可以通过多线程提升效率
-def parallel_crawler(movie: Movie, tqdm_bar=None):
-    """使用多线程抓取不同网站的数据"""
-    def wrapper(parser, info: MovieInfo, retry):
+def parallel_crawler(movie: Movie, tqdm_bar=None, crawler_hook=None):
+    """使用多线程抓取不同网站的数据
+
+    crawler_hook(cname, status, detail) 接收单个爬虫的生命周期事件：
+    启动时 ('running', '')，结束时为终态 ok | skipped(站点无此影片) | failed，
+    失败时 detail 保留原因。hook 为 None（CLI 直接调用等场景）时行为与原先一致。
+    """
+    def wrapper(parser, info: MovieInfo, retry, cname):
         """对抓取器函数进行包装，便于更新提示信息和自动重试"""
         crawler_name = threading.current_thread().name
         movie_id = info.dvdid or info.cid or '未知'
-        for cnt in range(retry):
-            try:
-                parser(info)
-                logger.debug(f"{crawler_name}: 抓取成功: '{movie_id}': '{info.url}'")
-                setattr(info, 'success', True)
-                if isinstance(tqdm_bar, tqdm):
-                    tqdm_bar.set_description(f'{crawler_name}: 抓取完成')
-                break
-            except MovieNotFoundError as e:
-                logger.debug(f'{crawler_name}: 未找到影片 {movie_id}')
-                break
-            except MovieDuplicateError as e:
-                logger.warning(f'{crawler_name}: 影片重复 {movie_id}: {e}')
-                break
-            except (SiteBlocked, SitePermissionError, CredentialError) as e:
-                logger.error(f'{crawler_name}: 站点访问受限 {movie_id}: {e}')
-                break
-            except IndexError as e:
-                # IndexError 通常是网页结构变化或字段缺失导致，打印完整堆栈
-                import traceback
-                logger.error(f'{crawler_name}: 解析 {movie_id} 时网页结构异常 (IndexError): {e}')
-                logger.error(f'{crawler_name}: IndexError 完整堆栈:\n{traceback.format_exc()}')
-                break
-            except requests.exceptions.RequestException as e:
-                logger.debug(f'{crawler_name}: 网络错误，正在重试 ({cnt+1}/{retry}): \n{repr(e)}')
-                if isinstance(tqdm_bar, tqdm):
-                    tqdm_bar.set_description(f'{crawler_name}: 网络错误，正在重试')
-            except Exception as e:
-                import traceback
-                logger.warning(f'{crawler_name}: 抓取 {movie_id} 时发生错误: {type(e).__name__}: {e}')
-                logger.debug(f'{crawler_name}: 错误堆栈:\n{traceback.format_exc()}')
+        status, detail = 'failed', ''
+        if crawler_hook:
+            crawler_hook(cname, 'running', '')
+        try:
+            for cnt in range(retry):
+                try:
+                    parser(info)
+                    logger.debug(f"{crawler_name}: 抓取成功: '{movie_id}': '{info.url}'")
+                    setattr(info, 'success', True)
+                    if isinstance(tqdm_bar, tqdm):
+                        tqdm_bar.set_description(f'{crawler_name}: 抓取完成')
+                    status, detail = 'ok', ''
+                    break
+                except MovieNotFoundError as e:
+                    logger.debug(f'{crawler_name}: 未找到影片 {movie_id}')
+                    status, detail = 'skipped', ''
+                    break
+                except MovieDuplicateError as e:
+                    logger.warning(f'{crawler_name}: 影片重复 {movie_id}: {e}')
+                    status, detail = 'failed', str(e)
+                    break
+                except (SiteBlocked, SitePermissionError, CredentialError) as e:
+                    logger.error(f'{crawler_name}: 站点访问受限 {movie_id}: {e}')
+                    status, detail = 'failed', str(e)
+                    break
+                except IndexError as e:
+                    # IndexError 通常是网页结构变化或字段缺失导致，打印完整堆栈
+                    import traceback
+                    logger.error(f'{crawler_name}: 解析 {movie_id} 时网页结构异常 (IndexError): {e}')
+                    logger.error(f'{crawler_name}: IndexError 完整堆栈:\n{traceback.format_exc()}')
+                    status, detail = 'failed', f'网页结构异常: {e}'
+                    break
+                except requests.exceptions.RequestException as e:
+                    logger.debug(f'{crawler_name}: 网络错误，正在重试 ({cnt+1}/{retry}): \n{repr(e)}')
+                    if isinstance(tqdm_bar, tqdm):
+                        tqdm_bar.set_description(f'{crawler_name}: 网络错误，正在重试')
+                    detail = f'网络错误重试耗尽: {type(e).__name__}'
+                except Exception as e:
+                    # 通用异常不立即终止：继续消耗剩余重试预算（保持既有行为），后续成功会覆盖为 ok
+                    import traceback
+                    logger.warning(f'{crawler_name}: 抓取 {movie_id} 时发生错误: {type(e).__name__}: {e}')
+                    logger.debug(f'{crawler_name}: 错误堆栈:\n{traceback.format_exc()}')
+                    status, detail = 'failed', f'{type(e).__name__}: {e}'
+        finally:
+            if crawler_hook:
+                crawler_hook(cname, status, detail)
 
     # 根据影片的数据源获取对应的抓取器
     crawler_mods: List[CrawlerID] = Cfg().crawler.selection[movie.data_src]
 
-    all_info = {i.value: MovieInfo(movie) for i in crawler_mods}
+    # 兼容 CrawlerID 枚举成员与纯字符串（测试桩配置）两种形态
+    all_info = {getattr(i, 'value', i): MovieInfo(movie) for i in crawler_mods}
     # 番号为cid但同时也有有效的dvdid时，也尝试使用普通模式进行抓取
     if movie.data_src == 'cid' and movie.dvdid:
         crawler_mods = crawler_mods + Cfg().crawler.selection.normal
         for i in all_info.values():
             i.dvdid = None
         for i in Cfg().crawler.selection.normal:
-            all_info[i.value] = MovieInfo(movie.dvdid)
+            all_info[getattr(i, 'value', i)] = MovieInfo(movie.dvdid)
     thread_pool = []
     for mod_partial, info in all_info.items():
         mod = f"avradar.web.{mod_partial}"
         # 优先使用爬虫的清洗入口（genre归一化/封面有效性校验），无则回退 parse_data
         parser = getattr(sys.modules[mod], 'parse_clean_data', None) or getattr(sys.modules[mod], 'parse_data')
         # 将all_info中的info实例传递给parser，parser抓取完成后，info实例的值已经完成更新
-        th = threading.Thread(target=wrapper, name=mod, args=(parser, info, Cfg().network.retry))
+        # cname 使用爬虫短名（而非 avradar.web.* 线程名），供 crawler_hook 事件标识爬虫
+        th = threading.Thread(target=wrapper, name=mod, args=(parser, info, Cfg().network.retry, mod_partial))
         th.start()
         thread_pool.append(th)
     # 等待所有线程结束
@@ -490,6 +512,10 @@ class TqdmProgress:
     def crawler_bar(self):
         return self.inner
 
+    def crawler_done(self, *args, **kwargs):
+        """协议兼容：CLI 终端模式不消费爬虫级事件（进度仍由 tqdm 描述展示）"""
+        pass
+
     def movie_complete(self, movie, movie_id, success, save_dir=None,
                        already_exists=False, error=None):
         if self.inner:
@@ -520,7 +546,6 @@ class CallbackProgress:
         （跨 loop 并发会破坏 tracker 的 asyncio.Lock）。
         循环只认 None 哨兵退出：close() 先入队哨兵再置位，保证哨兵之前的事件全被排干"""
         loop = asyncio.new_event_loop()
-        self._fwd_loop = loop
         try:
             while True:
                 data = self._queue.get()
@@ -537,6 +562,10 @@ class CallbackProgress:
         if not self.cb:
             return
         if self._is_coro:
+            if self._closed.is_set():
+                # close 后转发线程即将退出/已退出，入队只会无声丢失，这里显式丢弃
+                logger.debug('进度回调已关闭，丢弃事件: %s', data.get('type'))
+                return
             self._queue.put(data)          # 协程回调一律入队，由转发线程串行执行
         else:
             try:                            # 同步回调（定时任务路径）就地调用，语义不变
@@ -609,180 +638,184 @@ def _scrape_movies(all_movies, hook, stop_flag=None):
 
     return_movies = []
     hook.begin_batch(all_movies)
-    for movie in all_movies:
-        # 检查停止信号
-        if stop_flag and stop_flag.is_set():
-            if hasattr(hook, 'stopped'):
-                hook.stopped()
-            break
+    try:
+        for movie in all_movies:
+            # 检查停止信号
+            if stop_flag and stop_flag.is_set():
+                if hasattr(hook, 'stopped'):
+                    hook.stopped()
+                break
 
-        movie_id = movie.dvdid or movie.cid or "未知"
-        step_index = 0
-        try:
-            filenames = [os.path.split(i)[1] for i in movie.files]
-            logger.info('正在整理: ' + ', '.join(filenames))
-            hook.begin_movie(movie, movie_id, filenames, total_step)
-
-            # 步骤1: 启动并发任务
-            hook.step(step_index, '启动并发任务')
+            movie_id = movie.dvdid or movie.cid or "未知"
+            step_index = 0
             try:
-                all_info = parallel_crawler(movie, hook.crawler_bar())
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 并发抓取失败: {type(e).__name__}: {e}')
-                raise
-            if not all_info:
-                raise Exception(f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息')
-            hook.advance()
-            step_index += 1
+                filenames = [os.path.split(i)[1] for i in movie.files]
+                logger.info('正在整理: ' + ', '.join(filenames))
+                hook.begin_movie(movie, movie_id, filenames, total_step)
 
-            # 步骤2: 汇总数据
-            hook.step(step_index, '汇总数据')
-            try:
-                has_required_keys = info_summary(movie, all_info)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 汇总数据失败: {type(e).__name__}: {e}')
-                raise
-            if not has_required_keys:
-                raise Exception('汇总数据缺少必需字段')
-            hook.advance()
-            step_index += 1
-
-            # 步骤3: 翻译（如果启用）
-            if Cfg().translator.engine:
-                hook.step(step_index, '翻译影片信息')
+                # 步骤1: 启动并发任务
+                hook.step(step_index, '启动并发任务')
                 try:
-                    success = translate_movie_info(movie.info)
+                    all_info = parallel_crawler(movie, hook.crawler_bar(), crawler_hook=hook.crawler_done)
                 except Exception as e:
-                    logger.error(f'[{movie_id}] 步骤 {step_index} 翻译失败: {type(e).__name__}: {e}')
+                    logger.error(f'[{movie_id}] 步骤 {step_index} 并发抓取失败: {type(e).__name__}: {e}')
                     raise
-                if not success:
-                    raise Exception('翻译影片信息失败')
+                if not all_info:
+                    raise Exception(f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息')
                 hook.advance()
                 step_index += 1
 
-            # 步骤4: 生成文件名
-            hook.step(step_index, '生成文件名')
-            try:
-                generate_names(movie)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 生成文件名失败: {type(e).__name__}: {e}')
-                raise
-            if not movie.save_dir:
-                raise Exception('无法按命名规则生成目标文件夹')
-            if not os.path.exists(movie.save_dir):
-                os.makedirs(movie.save_dir)
-            hook.advance()
-            step_index += 1
+                # 步骤2: 汇总数据
+                hook.step(step_index, '汇总数据')
+                try:
+                    has_required_keys = info_summary(movie, all_info)
+                except Exception as e:
+                    logger.error(f'[{movie_id}] 步骤 {step_index} 汇总数据失败: {type(e).__name__}: {e}')
+                    raise
+                if not has_required_keys:
+                    raise Exception('汇总数据缺少必需字段')
+                hook.advance()
+                step_index += 1
 
-            # 步骤5: 下载封面
-            hook.step(step_index, '下载封面图片')
-            try:
-                if Cfg().summarizer.cover.highres:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
-                else:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 下载封面失败: {type(e).__name__}: {e}')
-                raise
-            if not cover_dl:
-                raise Exception('下载封面图片失败')
-            cover, pic_path = cover_dl
-            # 确保实际下载的封面的url与即将写入到movie.info中的一致
-            if cover != movie.info.cover:
-                movie.info.cover = cover
-            # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
-            if pic_path != movie.fanart_file:
-                movie.fanart_file = pic_path
-                actual_ext = os.path.splitext(pic_path)[1]
-                movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
+                # 步骤3: 翻译（如果启用）
+                if Cfg().translator.engine:
+                    hook.step(step_index, '翻译影片信息')
+                    try:
+                        success = translate_movie_info(movie.info)
+                    except Exception as e:
+                        logger.error(f'[{movie_id}] 步骤 {step_index} 翻译失败: {type(e).__name__}: {e}')
+                        raise
+                    if not success:
+                        raise Exception('翻译影片信息失败')
+                    hook.advance()
+                    step_index += 1
 
-            try:
-                process_poster(movie)
-            except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 处理封面失败: {type(e).__name__}: {e}')
-                raise
-            hook.advance()
-            step_index += 1
+                # 步骤4: 生成文件名
+                hook.step(step_index, '生成文件名')
+                try:
+                    generate_names(movie)
+                except Exception as e:
+                    logger.error(f'[{movie_id}] 步骤 {step_index} 生成文件名失败: {type(e).__name__}: {e}')
+                    raise
+                if not movie.save_dir:
+                    raise Exception('无法按命名规则生成目标文件夹')
+                if not os.path.exists(movie.save_dir):
+                    os.makedirs(movie.save_dir)
+                hook.advance()
+                step_index += 1
 
-            # 步骤6: 下载剧照（如果启用）
-            if Cfg().summarizer.extra_fanarts.enabled:
-                hook.step(step_index, '下载剧照')
-                scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                if movie.info.preview_pics:
-                    extrafanartdir = movie.save_dir + '/extrafanart'
-                    os.mkdir(extrafanartdir)
-                    for (id, pic_url) in enumerate(movie.info.preview_pics):
-                        if stop_flag and stop_flag.is_set():
-                            break
-                        fanart_destination = f"{extrafanartdir}/{id}.png"
-                        try:
-                            info = download(pic_url, fanart_destination)
-                            if valid_pic(fanart_destination):
-                                filesize = get_fmt_size(fanart_destination)
-                                width, height = get_pic_size(fanart_destination)
-                                elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
-                                speed = get_fmt_size(info['rate']) + '/s'
-                                logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                            else:
+                # 步骤5: 下载封面
+                hook.step(step_index, '下载封面图片')
+                try:
+                    if Cfg().summarizer.cover.highres:
+                        cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
+                    else:
+                        cover_dl = download_cover(movie.info.covers, movie.fanart_file)
+                except Exception as e:
+                    logger.error(f'[{movie_id}] 步骤 {step_index} 下载封面失败: {type(e).__name__}: {e}')
+                    raise
+                if not cover_dl:
+                    raise Exception('下载封面图片失败')
+                cover, pic_path = cover_dl
+                # 确保实际下载的封面的url与即将写入到movie.info中的一致
+                if cover != movie.info.cover:
+                    movie.info.cover = cover
+                # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
+                if pic_path != movie.fanart_file:
+                    movie.fanart_file = pic_path
+                    actual_ext = os.path.splitext(pic_path)[1]
+                    movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
+
+                try:
+                    process_poster(movie)
+                except Exception as e:
+                    logger.error(f'[{movie_id}] 步骤 {step_index} 处理封面失败: {type(e).__name__}: {e}')
+                    raise
+                hook.advance()
+                step_index += 1
+
+                # 步骤6: 下载剧照（如果启用）
+                if Cfg().summarizer.extra_fanarts.enabled:
+                    hook.step(step_index, '下载剧照')
+                    scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
+                    if movie.info.preview_pics:
+                        extrafanartdir = movie.save_dir + '/extrafanart'
+                        os.mkdir(extrafanartdir)
+                        for (id, pic_url) in enumerate(movie.info.preview_pics):
+                            if stop_flag and stop_flag.is_set():
+                                break
+                            fanart_destination = f"{extrafanartdir}/{id}.png"
+                            try:
+                                info = download(pic_url, fanart_destination)
+                                if valid_pic(fanart_destination):
+                                    filesize = get_fmt_size(fanart_destination)
+                                    width, height = get_pic_size(fanart_destination)
+                                    elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
+                                    speed = get_fmt_size(info['rate']) + '/s'
+                                    logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
+                                else:
+                                    logger.warning(f"下载剧照{id}: {pic_url}失败")
+                            except Exception:
                                 logger.warning(f"下载剧照{id}: {pic_url}失败")
-                        except Exception:
-                            logger.warning(f"下载剧照{id}: {pic_url}失败")
-                        time.sleep(scrape_interval)
+                            time.sleep(scrape_interval)
+                    hook.advance()
+                    step_index += 1
+
+                # 步骤7: 写入NFO
+                hook.step(step_index, '写入NFO')
+                try:
+                    write_nfo(movie.info, movie.nfo_file)
+                except Exception as e:
+                    logger.error(f'[{movie_id}] 步骤 {step_index} 写入NFO失败: {type(e).__name__}: {e}')
+                    raise
                 hook.advance()
                 step_index += 1
 
-            # 步骤7: 写入NFO
-            hook.step(step_index, '写入NFO')
-            try:
-                write_nfo(movie.info, movie.nfo_file)
+                # 步骤8: 移动文件
+                already_exists = False
+                if Cfg().summarizer.move_files:
+                    hook.step(step_index, '移动影片文件')
+                    try:
+                        movie.rename_files(Cfg().summarizer.path.hard_link)
+                    except FileExistsError:
+                        logger.info(f'[{movie_id}] 目标文件已存在，跳过移动并视为成功: {movie.save_dir}')
+                        already_exists = True
+                    except Exception as e:
+                        logger.error(f'[{movie_id}] 步骤 {step_index} 移动文件失败: {type(e).__name__}: {e}')
+                        raise
+                    hook.advance()
+                    if not already_exists:
+                        logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
+                else:
+                    logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
+                step_index += 1
+
+                save_dir = movie.save_dir if Cfg().summarizer.move_files and movie.save_dir else None
+                hook.movie_complete(movie, movie_id, success=True, save_dir=save_dir,
+                                    already_exists=already_exists)
+
+                if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
+                    time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
+
+                return_movies.append(movie)
+
             except Exception as e:
-                logger.error(f'[{movie_id}] 步骤 {step_index} 写入NFO失败: {type(e).__name__}: {e}')
-                raise
-            hook.advance()
-            step_index += 1
+                import traceback
+                error_type = type(e).__name__
+                error_msg = f'{error_type}: {e}'
+                # 对于 IndexError 等常见错误，打印完整堆栈便于调试
+                if error_type in ('IndexError', 'KeyError', 'AttributeError', 'TypeError'):
+                    logger.error(f'整理失败 [{movie_id}] 步骤 {step_index}: {error_msg}')
+                    logger.error(f'堆栈追踪:\n{traceback.format_exc()}')
+                else:
+                    logger.error(f'整理失败 [{movie_id}]: {error_msg}')
+                    logger.debug(f'堆栈追踪:\n{traceback.format_exc()}')
+                hook.movie_complete(movie, movie_id, success=False, error=error_msg)
 
-            # 步骤8: 移动文件
-            already_exists = False
-            if Cfg().summarizer.move_files:
-                hook.step(step_index, '移动影片文件')
-                try:
-                    movie.rename_files(Cfg().summarizer.path.hard_link)
-                except FileExistsError:
-                    logger.info(f'[{movie_id}] 目标文件已存在，跳过移动并视为成功: {movie.save_dir}')
-                    already_exists = True
-                except Exception as e:
-                    logger.error(f'[{movie_id}] 步骤 {step_index} 移动文件失败: {type(e).__name__}: {e}')
-                    raise
-                hook.advance()
-                if not already_exists:
-                    logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
-            else:
-                logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
-            step_index += 1
-
-            save_dir = movie.save_dir if Cfg().summarizer.move_files and movie.save_dir else None
-            hook.movie_complete(movie, movie_id, success=True, save_dir=save_dir,
-                                already_exists=already_exists)
-
-            if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
-                time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
-
-            return_movies.append(movie)
-
-        except Exception as e:
-            import traceback
-            error_type = type(e).__name__
-            error_msg = f'{error_type}: {e}'
-            # 对于 IndexError 等常见错误，打印完整堆栈便于调试
-            if error_type in ('IndexError', 'KeyError', 'AttributeError', 'TypeError'):
-                logger.error(f'整理失败 [{movie_id}] 步骤 {step_index}: {error_msg}')
-                logger.error(f'堆栈追踪:\n{traceback.format_exc()}')
-            else:
-                logger.error(f'整理失败 [{movie_id}]: {error_msg}')
-                logger.debug(f'堆栈追踪:\n{traceback.format_exc()}')
-            hook.movie_complete(movie, movie_id, success=False, error=error_msg)
-
-    hook.end_batch()
+    finally:
+        # 循环外异常（如 hook 自身抛错）也要结束批次，
+        # 确保 CallbackProgress.end_batch 回收转发线程，避免 WebUI 长进程线程泄漏
+        hook.end_batch()
     return return_movies
 
 

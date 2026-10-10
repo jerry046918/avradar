@@ -164,6 +164,12 @@ class TaskManager:
                         logger.warning(f"影片 {dvdid} 刮削失败: {error}")
 
                 await self.tracker.broadcast_movie_complete(success)
+            elif progress_data["type"] == "crawler_done":
+                await self.tracker.broadcast_crawler_done(
+                    progress_data["name"],
+                    progress_data["status"],
+                    progress_data.get("detail", "")
+                )
             elif progress_data["type"] == "task_stopped":
                 # 用户停止任务，立即广播停止状态（线程收尾会再次确认）
                 self.tracker.set_status("stopped")

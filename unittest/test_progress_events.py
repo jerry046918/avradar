@@ -56,3 +56,79 @@ def test_callback_progress_crawler_done_event():
     cp.crawler_done('stub', 'failed', '受限')
     cp.close()
     assert got[-1]['type'] == 'crawler_done' and got[-1]['name'] == 'stub'
+
+
+def test_parallel_crawler_emits_per_crawler_events(monkeypatch):
+    """桩爬虫一成一败：事件序列 running→ok / running→failed，失败原因保留"""
+    import types
+    from types import SimpleNamespace
+    import avradar.__main__ as M
+    from avradar.datatype import Movie
+
+    ok_mod = types.ModuleType('avradar.web.stub_ok')
+    ok_mod.parse_data = lambda info: setattr(info, 'url', 'x')
+    bad_mod = types.ModuleType('avradar.web.stub_bad')
+    def boom(info): raise M.SitePermissionError('需要cookie')
+    bad_mod.parse_data = boom
+    monkeypatch.setitem(sys.modules, 'avradar.web.stub_ok', ok_mod)
+    monkeypatch.setitem(sys.modules, 'avradar.web.stub_bad', bad_mod)
+
+    cfg = SimpleNamespace(
+        crawler=SimpleNamespace(selection={'normal': ['stub_ok', 'stub_bad']}),
+        network=SimpleNamespace(retry=1, timeout=SimpleNamespace(total_seconds=lambda: 1)))
+    monkeypatch.setattr(M, 'Cfg', lambda: cfg)
+
+    movie = Movie('X-1'); movie.data_src = 'normal'   # task_manager.py 同款构造模式
+    events = []
+    M.parallel_crawler(movie, crawler_hook=lambda n, s, d: events.append((n, s, d)))
+    by_name = {}
+    for n, s, d in events: by_name.setdefault(n, []).append(s)
+    assert by_name['stub_ok'] == ['running', 'ok']
+    assert by_name['stub_bad'] == ['running', 'failed']
+    assert any(d == '需要cookie' for _, s, d in events if s == 'failed')
+
+
+def test_callback_progress_send_after_close_drops_event():
+    """close 后协程回调事件被丢弃：回调不触发，也不滞留在已死转发线程的队列里"""
+    from avradar.__main__ import CallbackProgress
+    got = []
+    async def cb(data): got.append(data)
+    cp = CallbackProgress(cb)
+    cp.close()
+    cp._send({'type': 'crawler_done', 'name': 'x', 'status': 'ok'})   # 不应抛异常
+    assert got == []                  # 回调不被调用
+    assert cp._queue.qsize() == 0     # 事件被显式丢弃，而非入队后无人消费
+
+
+def test_scrape_movies_end_batch_called_when_hook_raises(monkeypatch):
+    """循环外异常（hook.movie_complete 自身抛错）也要经 finally 回收批次（end_batch）"""
+    import pytest
+    from types import SimpleNamespace
+    import avradar.__main__ as M
+    from avradar.datatype import Movie
+
+    calls = []
+
+    class ExplodingHook:
+        def begin_batch(self, movies): calls.append('begin_batch')
+        def begin_movie(self, *a, **k): pass
+        def step(self, *a, **k): pass
+        def advance(self): pass
+        def crawler_bar(self): return None
+        def crawler_done(self, *a, **k): pass
+        def movie_complete(self, *a, **k): raise RuntimeError('hook 崩溃')
+        def end_batch(self): calls.append('end_batch')
+
+    def fake_parallel_crawler(movie, tqdm_bar=None, crawler_hook=None):
+        raise RuntimeError('抓取失败')
+
+    cfg = SimpleNamespace(
+        translator=SimpleNamespace(engine=''),
+        summarizer=SimpleNamespace(extra_fanarts=SimpleNamespace(enabled=False)))
+    monkeypatch.setattr(M, 'Cfg', lambda: cfg)
+    monkeypatch.setattr(M, 'ensure_alias_map_loaded', lambda: None)
+    monkeypatch.setattr(M, 'parallel_crawler', fake_parallel_crawler)
+
+    with pytest.raises(RuntimeError):
+        M._scrape_movies([Movie('X-1')], ExplodingHook())
+    assert calls == ['begin_batch', 'end_batch']
