@@ -31,19 +31,29 @@ uv run server
 uv run python -m avradar.server
 
 # Run all unit tests (includes online crawler structure test; needs network)
-uv run pytest unittest/
+AVRADAR_CONFIG=config.yml uv run pytest unittest/
 
 # Run offline unit tests only (same as CI)
-uv run pytest unittest/ -m "not online and not exe"
+AVRADAR_CONFIG=config.yml uv run pytest unittest/ -m "not online and not exe"
 
 # Run online crawler structure test (single crawler via -k)
 uv run pytest unittest/test_crawler_structure.py -k jav321
 
 # Run specific test files
-uv run pytest unittest/test_avid.py
-uv run pytest unittest/test_file.py
-uv run pytest unittest/test_func.py
+AVRADAR_CONFIG=config.yml uv run pytest unittest/test_avid.py
+AVRADAR_CONFIG=config.yml uv run pytest unittest/test_file.py
+
+# Frontend JS tests (no build step; run directly with node)
+node unittest/js/yaml.test.mjs
+
+# Static check: F-codes (undefined names etc.)
+# NOTE: only refactor-owned dirs are held to zero-F; web/ has pre-existing
+# star-import noise (F403/F405) that is out of scope
+uv run flake8 avradar/core avradar/utils avradar/scheduler avradar/cli.py --select=F
+uv run flake8 avradar/ --select=F821   # repo-wide: must be zero
 ```
+
+**Test env quirk (this machine)**: always prefix pytest with `AVRADAR_CONFIG=config.yml`. Without it, `/app/config` resolves to `D:\app\config` on Windows (drive-relative path), the user's REAL deployment config loads (minimum_size=50MB etc.), and test_avid/test_file fail environmentally (~106 passed instead of 116+). CI on GitHub runners doesn't hit this (`/app/config` doesn't exist there).
 
 ## Docker Release Pipeline (tar distribution, no registry)
 
@@ -194,7 +204,7 @@ FastAPI-based web interface with:
 
 ## Configuration
 
-The repo-root `config.yml` is the developer's personal runtime config (gitignored); `data/config.yml` is the tracked deployment template used by Docker and the WebUI config template. Customize:
+The repo-root `config.yml` is the developer's personal runtime config (gitignored); `data/config.yml` is the tracked deployment template used by Docker and the WebUI config template; `data/config.default.yml` is the first-boot default config template (server's `create_default_config` reads it and substitutes the literal `{media_dir}` token — token appears exactly once, do not add comments to this file; output must stay byte-identical, see `unittest/` golden behavior). Customize:
 - `crawler.selection`: Which crawlers to use for different video types (normal, fc2, cid, getchu, gyutto)
 - `summarizer.path.output_folder_pattern`: Output directory naming pattern
 - `summarizer.path.basename_pattern`: File naming pattern
@@ -257,6 +267,7 @@ else:
 
 1. **Enable debug logging**: Set logging level to DEBUG to see full stack traces
 2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `avradar/core/registry.py`
-3. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
-4. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
-5. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)
+3. **Live crawler diagnosis**: `tools/diagnose_live_scraping.py` (flags: `--only a,b,c` to pick crawlers, `--direct` for no-proxy; uses `tools/diagnose_config.yml` via its own path — keep the trio together; masks real domains in output). `tools/diagnose_all_sites.py` does raw per-site reachability (proxy + direct). Never paste their raw output into conversation (domain discipline above)
+4. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
+5. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
+6. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)
