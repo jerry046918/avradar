@@ -10,11 +10,20 @@ WebUI 重构（2026-10-10/11，12-Task 计划）过程中发现、**计划范围
 
 ## 前端
 
-3. **WS 断线无轮询兜底** — 任务终态 auto-refresh 依赖 WS `running→terminal` 转换；断线期间完成的任务不触发刷新（dashboard/library 共有）。api.js 注释提到 `/tasks/progress` 轮询但未实现。
-4. **library.js 分页器重复** — `renderPager`/`renderHistPager`、`goToPage`/`goHistPage` 近乎复制（~30 行）；可抽共享分页器工厂。文件 833 行为最大页面，后续若再增逻辑考虑 `library/history.js` 子模块拆分。
-5. **等宽字体栈三处硬编码** — `.scan-path code` / `.scan-path-value` / `.lib-path`；应提为 token。
-6. **爬虫页小项** — 保存后确认性 GET 失败误报"保存失败"（实际已落盘，应拆分 catch 文案）；testAll 失败路径清空既有结果徽章；整行重渲染丢键盘焦点；veto 恢复仅还原首段 hash（未来有子路径页需截全 hash）。
+4. **WS 断线无轮询兜底** — 任务终态 auto-refresh 依赖 WS `running→terminal` 转换；断线期间完成的任务不触发刷新（dashboard/library 共有）。api.js 注释提到 `/tasks/progress` 轮询但未实现。
+5. **library.js 分页器重复** — `renderPager`/`renderHistPager`、`goToPage`/`goHistPage` 近乎复制（~30 行）；可抽共享分页器工厂。文件 833 行为最大页面，后续若再增逻辑考虑 `library/history.js` 子模块拆分。
+6. **等宽字体栈三处硬编码** — `.scan-path code` / `.scan-path-value` / `.lib-path`；应提为 token。
+7. **爬虫页小项** — 保存后确认性 GET 失败误报"保存失败"（实际已落盘，应拆分 catch 文案）；testAll 失败路径清空既有结果徽章；整行重渲染丢键盘焦点；veto 恢复仅还原首段 hash（未来有子路径页需截全 hash）。
+
+## M-1 功能对齐（终检 lesser 回归，后续迭代补）
+
+四个后端已具备、旧 UI 有、新 UI 缺入口的能力（api.js 均已封装、零调用）：
+
+1. **调度器「立即触发」** — 手动触发一轮定时扫描无按钮入口（`api.scheduler.trigger`）。
+2. **backfill-output-dir** — 为成功记录补全输出目录无入口（`api.scheduler.backfillOutputDir`）。
+3. **按条删除执行日志** — 任务历史仅有「清空日志」，无单条删除（`api.scheduler.deleteLog`）。
+4. **浏览器内新建文件夹** — 扫描目录浏览器无新建目录入口（`api.files.createFolder`）。
 
 ## 测试/环境
 
-7. **test_avid/test_file 两例本机失败** — Windows 中文文件名 + 根目录个人 config.yml 环境性失败（stash/worktree 双重验证与代码无关）；CI 上不出现。可在容器内跑或加编码 shim 根治。
+8. **test_avid/test_file 两例本机失败** — Windows 中文文件名 + 根目录个人 config.yml 环境性失败（stash/worktree 双重验证与代码无关）；CI 上不出现。可在容器内跑或加编码 shim 根治。

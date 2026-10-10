@@ -1,8 +1,10 @@
 // 仪表盘页：状态卡行 / 进行中任务实时进度 / 最近刮削记录 / 扫描 CTA
 // 数据来源：
 //   - 状态卡：/scheduler/status + /scheduler/statistics（mount 拉取 + 30s 轮询）
-//   - 任务卡：store.taskProgress（WS 推送，订阅即回放现值）；running 才渲染，
-//     终态摘要仅在本页会话内见过 running 后展示，否则整卡隐藏不留占位
+//   - 任务卡：store.taskProgress（WS 推送，订阅即回放现值）；running 才渲染
+//     （含「停止任务」按钮：轻确认模态 → POST /tasks/stop，服务端只发停止信号、
+//     任务转 stopped 后 WS 推终态，卡片自动切摘要），终态摘要仅在本页会话内
+//     见过 running 后展示，否则整卡隐藏不留占位
 //   - 最近刮削：/scheduler/records 前 6 条横向卡片；taskProgress 终态迁移自动刷新；
 //     封面探测/回收统一走 ui/cover.js（.jpg→.png→.webp，blob 按渲染代数键控）
 //   - 扫描 CTA：模态内 /files/browse 逐级浏览（含返回上级）→ /config 取
@@ -30,11 +32,13 @@ let browseSeq = 0;          // 目录浏览代数：快速连点目录时旧响�
 let seenRunning = false;    // 本页会话内是否见过 running（决定终态摘要去留）
 let lastStatus = null;      // taskProgress 上次状态（检测 running→终态迁移）
 let scanBusy = false;       // CTA 确认按钮防重入
+let stopBusy = false;       // 停止任务防重入
 
 export function mount(container) {
     seenRunning = false;
     lastStatus = null;
     scanBusy = false;
+    stopBusy = false;
     recordsGen++;
     container.replaceChildren(buildSkeleton());
     refreshCards();
@@ -188,7 +192,10 @@ function renderRunning(p) {
     return el('div', {},
         el('div', { className: 'dash-task-head' },
             el('h2', {}, '刮削进行中'),
-            el('span', { className: 'dash-task-count' }, `${done} / ${total} 部 · ${pct}%`)),
+            el('div', { className: 'dash-task-tools' },
+                el('span', { className: 'dash-task-count' }, `${done} / ${total} 部 · ${pct}%`),
+                // 仅 running 卡渲染此按钮（renderRunning 只在 running 态被调）
+                el('button', { className: 'btn danger', onClick: confirmStopTask }, '停止任务'))),
         el('div', { className: 'progress dash-progress' },
             el('div', { className: 'progress-fill', style: { width: pct + '%' } })),
         cm
@@ -248,6 +255,46 @@ function renderSummary(p) {
             })),
         p.error_message ? el('p', { className: 'dash-error' }, p.error_message) : null,
         el('a', { className: 'dash-link', href: '#/library' }, '查看记录 ›'));
+}
+
+/** 停止确认：轻量模态（误点代价 = 停一轮扫描，加一层确认防手滑） */
+function confirmStopTask() {
+    if (!ui || stopBusy) return;
+    openModal({
+        title: '停止任务',
+        body: el('div', {},
+            el('p', {}, '确定停止当前刮削任务吗？'),
+            el('p', { className: 'dash-muted' },
+                '已处理的记录会保留，未处理的影片留待下次扫描重试。')),
+        actions: [
+            { label: '取消' },
+            { label: '停止任务', className: 'danger', onClick: () => { doStopTask(); } },
+        ],
+    });
+}
+
+/**
+ * 停止任务：POST /tasks/stop。服务端语义 = 只发停止信号（置 stop 标志），
+ * 当前影片收尾后任务转 stopped 并由 WS 推终态（本页 onProgress 切摘要卡）。
+ * 200 + success=false（无任务在跑）/ 200 + success=true 均为正常回包，按文案 toast
+ */
+async function doStopTask() {
+    if (!ui || stopBusy) return;
+    stopBusy = true;
+    try {
+        const data = await api.tasks.stop();
+        if (!ui) return;
+        if (data?.success) {
+            toast(data?.message || '已发送停止信号', 'success');
+        } else {
+            toast(data?.message || '没有正在运行的任务', 'info');
+        }
+    } catch (e) {
+        if (!ui) return;
+        toast('停止失败：' + api.errText(e), 'error');
+    } finally {
+        stopBusy = false;
+    }
 }
 
 // ==================== 3. 最近刮削记录 ====================

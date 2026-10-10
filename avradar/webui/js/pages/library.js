@@ -14,9 +14,11 @@
 // 单卡操作：失败卡「重试」= files[0] 父目录 scan → 按 dvdid/cid 匹配 → 只 start
 //   这一部（匹配不到说明文件已被移动/删除，toast 说明；有任务在跑服务端会拒，
 //   toast 转达）
-// 批量操作：success 记录复选框进批量（服务端 batch-delete-files 仅收 success，
-//   非 success 勾选禁用）→「删除文件」（确认模态列明数量）/「移除记录」
-//   （逐项 deleteRecord，聚合成功/失败数 toast）；操作后刷新列表
+// 批量操作：全部状态的记录复选框均可进批量，批量条按选择构成分流——
+//   纯 success 选择 →「删除文件」（确认模态列明数量）+「移除记录」双操作；
+//   含非 success 选择 → 仅「移除记录」（服务端 batch-delete-files 仅收 success，
+//   文件删除按钮禁用 + 提示文案说明）；「移除记录」逐项 deleteRecord（服务端
+//   DELETE /scheduler/record 无状态约束），聚合成功/失败数 toast；操作后刷新列表
 // 渲染纪律：动态内容一律经 dom.js 的 el() 以文本子节点写入（等价 escapeHtml），
 //   不拼 HTML 字符串；unmount 清订阅/防抖定时器/blob/modal/两 tab 全部在途请求
 import { api } from '../api.js';
@@ -62,7 +64,8 @@ let page = 1;
 let total = 0;
 let totalPages = 1;
 let stats = null;               // 最近一次 records 响应里的统计（筛选 tab 计数）
-let pageRecords = [];           // 当前页记录（"全选当页 success"用）
+let pageRecords = [];           // 当前页记录（"全选当页"用）
+let recordMeta = new Map();     // key -> status（选择构成判定：是否含非 success）
 let cardEls = new Map();        // key -> { card, checkbox }（勾选联动免整页重渲）
 let selected = new Set();       // 已勾选记录 key（dvdid || cid，与服务端一致）
 let recordsGen = 0;             // 渲染代数：过期响应不落 DOM
@@ -96,6 +99,7 @@ export function mount(container) {
     totalPages = 1;
     stats = null;
     pageRecords = [];
+    recordMeta = new Map();
     cardEls = new Map();
     selected = new Set();
     lastTaskStatus = null;
@@ -277,6 +281,12 @@ function renderRecords(records, cgen, pattern) {
     if (!ui) return;
     pageRecords = records;
     cardEls = new Map();
+    // 记录 key -> status（勾选跨页/跨筛选累计，构成判定不能只看当前页；
+    // 能被勾选的 key 必然渲染过，故 meta 覆盖所有可选 key）
+    for (const r of records) {
+        const key = r.dvdid || r.cid;
+        if (key) recordMeta.set(key, r.status || '');
+    }
     if (!records.length) {
         ui.listBox.replaceChildren(el('div', { className: 'empty-state' },
             searchText ? `没有匹配「${searchText}」的记录` : '暂无刮削记录'));
@@ -286,8 +296,8 @@ function renderRecords(records, cgen, pattern) {
 }
 
 /**
- * 单条记录卡：复选框（仅 success 可勾）+ 封面 + 番号/状态/重试 + 输入→输出 +
- * 尝试次数/时间 + 失败态错误信息
+ * 单条记录卡：复选框（所有状态可勾，批量操作按选择构成分流）+ 封面 +
+ * 番号/状态/重试 + 输入→输出 + 尝试次数/时间 + 失败态错误信息
  */
 function recordCard(r, cgen, pattern) {
     const key = r.dvdid || r.cid || '';
@@ -298,12 +308,12 @@ function recordCard(r, cgen, pattern) {
     const badgeClass = isSuccess ? 'ok' : isFailed ? 'fail' : 'pending';
     const badgeText = isSuccess ? '成功' : isFailed ? '失败' : '待处理';
 
-    // 复选框：服务端 batch-delete-files 只收 success，非 success 勾选禁用
+    // 复选框：全部状态可勾（移除记录无状态约束）；仅缺 key 的脏数据禁用
     const checkbox = el('input', {
         type: 'checkbox',
         className: 'lib-check',
         checked: selected.has(key) ? '' : null,
-        disabled: !isSuccess || !key ? '' : null,
+        disabled: !key ? '' : null,
         onChange: () => toggleSelect(key),
         onClick: e => e.stopPropagation(),
     });
@@ -328,7 +338,7 @@ function recordCard(r, cgen, pattern) {
             : el('span', { className: 'lib-path muted' }, '—'));
 
     const card = el('div', { className: `lib-card${selected.has(key) ? ' selected' : ''}` },
-        el('label', { className: 'lib-check-wrap', title: isSuccess ? '勾选加入批量操作' : '仅成功记录可批量操作' },
+        el('label', { className: 'lib-check-wrap', title: '勾选加入批量操作' },
             checkbox),
         cover,
         el('div', { className: 'lib-body' },
@@ -377,11 +387,11 @@ function syncCardSelected(key) {
     entry.card.classList.toggle('selected', selected.has(key));
 }
 
-/** 全选当前页的 success 记录（跨页累计，选择在翻页/筛选间保留） */
-function selectPageSuccess() {
+/** 全选当前页的全部记录（不限状态；跨页累计，选择在翻页/筛选间保留） */
+function selectPageAll() {
     for (const r of pageRecords) {
         const key = r.dvdid || r.cid;
-        if (r.status === 'success' && key) {
+        if (key) {
             selected.add(key);
             syncCardSelected(key);
         }
@@ -395,19 +405,39 @@ function clearSelection() {
     renderBatchBar();
 }
 
+/** 选择里是否含非 success（未知状态按非 success 处理，文件删除保守禁用） */
+function selectionHasNonSuccess() {
+    for (const key of selected) {
+        if (recordMeta.get(key) !== 'success') return true;
+    }
+    return false;
+}
+
 function renderBatchBar() {
     if (!ui) return;
     const n = selected.size;
     ui.batchBar.hidden = n === 0;
     if (!n) return;
+    // 按选择构成分流：纯 success → 双操作；含非 success → 文件删除禁用 + 文案说明
+    // （注意：replaceChildren 是原生 API，不像 el() 会跳过 null，条件子节点用 append 补挂）
+    const hasNonSuccess = selectionHasNonSuccess();
     ui.batchBar.replaceChildren(
         el('div', { className: 'lib-batch-info' },
             el('strong', {}, `已选 ${n} 项`),
-            el('button', { className: 'btn ghost', onClick: selectPageSuccess }, '全选当页成功'),
+            el('button', { className: 'btn ghost', onClick: selectPageAll }, '全选当页'),
             el('button', { className: 'btn ghost', onClick: clearSelection }, '清空选择')),
         el('div', { className: 'lib-batch-actions' },
-            el('button', { className: 'btn danger', onClick: confirmDeleteFiles, disabled: busy ? '' : null }, '删除文件'),
+            el('button', {
+                className: 'btn danger',
+                onClick: confirmDeleteFiles,
+                disabled: busy || hasNonSuccess ? '' : null,
+                title: hasNonSuccess ? '选择中含非成功记录，文件删除仅适用于成功记录' : null,
+            }, '删除文件'),
             el('button', { className: 'btn', onClick: removeRecords, disabled: busy ? '' : null }, '移除记录')));
+    if (hasNonSuccess) {
+        ui.batchBar.append(el('p', { className: 'lib-batch-note' },
+            '选择中含非成功记录：文件删除仅适用于成功记录，可先「移除记录」或仅勾选成功记录后再删除文件'));
+    }
 }
 
 // ==================== 分页 ====================
@@ -714,9 +744,10 @@ async function retryRecord(r, btn) {
 
 // ==================== 批量操作 ====================
 
-/** 删除文件：确认模态列明数量后执行 batchDeleteFiles */
+/** 删除文件：确认模态列明数量后执行 batchDeleteFiles（仅纯 success 选择可达） */
 function confirmDeleteFiles() {
     if (busy || !selected.size) return;
+    if (selectionHasNonSuccess()) return;   // 双保险：按钮已禁用，防其它路径误入
     const keys = [...selected];
     openModal({
         title: '删除文件',

@@ -68,6 +68,14 @@
     color: var(--text-muted);
 }
 
+/* 头部右侧组：计数 + 停止按钮 */
+.dash-task-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
 .dash-progress { margin-top: var(--space-2); }
 
 .dash-cur { margin-top: var(--space-4); }
