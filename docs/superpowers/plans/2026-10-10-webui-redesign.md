@@ -196,14 +196,17 @@ class CallbackProgress:
         （跨 loop 并发会破坏 tracker 的 asyncio.Lock）"""
         loop = asyncio.new_event_loop()
         self._fwd_loop = loop
-        while not self._closed.is_set():
-            data = self._queue.get()
-            if data is None:
-                break
-            try:
-                loop.run_until_complete(self.cb(data))
-            except Exception as e:
-                logger.debug(f"进度回调失败: {e}")
+        try:
+            while not self._closed.is_set():
+                data = self._queue.get()
+                if data is None:
+                    break
+                try:
+                    loop.run_until_complete(self.cb(data))
+                except Exception as e:
+                    logger.debug(f"进度回调失败: {e}")
+        finally:
+            loop.close()
 
     def _send(self, data):
         if not self.cb:
@@ -313,7 +316,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None, crawler_hook=None):
                 except requests.exceptions.RequestException as e:
                     detail = f'网络错误重试耗尽: {type(e).__name__}'
                 except Exception as e:
-                    status, detail = 'failed', f'{type(e).__name__}: {e}'; break
+                    status, detail = 'failed', f'{type(e).__name__}: {e}'
+                    # 注意：现实现通用异常**不 break**（继续耗重试预算），保持不变
         finally:
             if crawler_hook: crawler_hook(cname, status, detail)
 ```
@@ -458,9 +462,10 @@ route();
 
 **legacy 壳的正确机制**（旧 app.js 是 `DOMContentLoaded→initApp` 一次性全局脚本，不能常驻引入 —— 新骨架 DOM 会让它当场崩）：
 - `pages/legacy.js` 持有**旧 index.html 正文 DOM 模板**（原 28-280 行整块）
-- mount：先注入旧 DOM → 动态 `<script src="/static/js/legacy/app.js">` 追加（模块级 `loaded` 标记保证脚本只执行一次；重复 mount 只重注 DOM 并再调全局 `initApp()` —— DOMContentLoaded 早已触发，必须手动调用）
-- unmount：移除旧 DOM（脚本与全局变量保留，下次 mount 复用）
-- 本 Task 验收：`#/legacy/config` 能打开旧配置页且表单可用（api 桥接在 Task 6 落地前，旧脚本引用的 `API`/`TokenManager`/`wsClient` 全局暂由 legacy 页提前注入的**临时直通桥**提供 —— 直接把旧 api.js/websocket.js 也按同款动态加载方式引入：即 legacy 壳本 Task 同时动态加载旧 api.js 与旧 websocket.js，旧代码三家套件整体自洽）
+- **样式**：迁移期 index.html 常驻保留 `<link rel="stylesheet" href="/static/css/legacy.css">`（Task 12 删）
+- mount：先注入旧 DOM → 依次动态加载三件套 script（旧 api.js → 旧 websocket.js → 旧 app.js，**每个 await onload** 再下一个；模块级 `loaded` 标记保证只执行一次）→ 全部就绪后手动调全局 `initApp()`（DOMContentLoaded 早已触发）
+- unmount：移除旧 DOM（脚本与全局变量保留，下次 mount 重注 DOM 后再调 `initApp()`）
+- 本 Task 验收：`#/legacy/config` 能打开旧配置页且表单可用（旧三件套整体自洽，无需桥）
 
 - [ ] **Step 6: 部署冒烟**
 
@@ -503,11 +508,12 @@ export function connect() {
     timer = setTimeout(connect, delay);
   };
 }
-export function disconnect() { clearTimeout(timer); ws?.close(); }
+export function disconnect() { clearTimeout(timer); intentional = true; ws?.close(); }  // intentional 标志防 onclose 重连
 ```
 main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连接已断开，重连中…"提示条（订阅实现）。
-- [ ] **Step 3: legacy 桥**（本 Task 关键 — 旧 app.js 以经典 script 引用 30+ 处 `API.*`、`TokenManager`、`wsClient.on('progress')`，新模块化后这些全局必须由桥提供，否则所有 legacy 页在本 Task 死掉）：
-  - `pages/legacy.js` 的 mount 序列改为：先装桥（`window.API = 按旧调用面包装的新 api 模块`（动手前先 grep 旧 app.js 的 `API.` 全部调用点逐一映射）；`window.TokenManager = {get/set/clear 包装 localStorage}`；`window.wsClient = 最小事件发射器 {on(evt,fn), off}`，其 'progress' 事件由 store 订阅转发）→ 注入旧 DOM → 动态加载旧 app.js → 手动 `initApp()`
+- [ ] **Step 3: legacy 桥**（本 Task 关键 — 旧 app.js 以经典 script 引用 30+ 处 `API.*`、`TokenManager`、`wsClient.on('progress')` 且 `initWebSocket()` 会无条件调 `wsClient.connect()`，新模块化后这些全局必须由桥提供，否则所有 legacy 页在本 Task 死掉）：
+  - `pages/legacy.js` 的 mount 序列改为：先装桥 → 注入旧 DOM → 动态加载旧 app.js（await onload）→ 手动 `initApp()`
+  - 桥三件：`window.API = 按旧调用面包装的新 api 模块`（动手前先 grep 旧 app.js 的 `API.` 全部 31 处调用点逐一映射）；`window.TokenManager = {get/set/clear 包装 localStorage}`；`window.wsClient = {on(evt,fn), off, connect(){/* no-op — 新 ws.js 已在 main.js 常连 */}}`，其 'progress' 事件由 store 订阅转发；**每次 mount 先清空 emitter 处理器列表**（旧代码每次 initApp 重注册 on('progress') 且从不 off，防累积）
   - 验收：`#/legacy/config`、`#/legacy/tasks` 全功能可用（含 WS 进度条）
 - [ ] **Step 4: 通路验证**：部署冒烟后，浏览器开 `#/dashboard` 占位页，devtools console 手动 `import('/static/js/store.js').then(s=>s.subscribe('taskProgress', d=>console.log(d.current_movie?.crawlers)))`，触发一次扫描，确认 WS 数据流入 store（**含 crawlers 数组** — 后端 Task 1-3 的成果在此验收）。
 - [ ] **Step 5: Commit** `feat(webui): grouped api client, token-auth backoff ws, legacy global bridges`
@@ -586,6 +592,7 @@ main.js 启动时 `connect()`；顶栏渲染 `wsConnected===false` 时显示"连
 ```bash
 uv run pytest unittest/ -m "not online and not exe" -q     # 全绿（除存量2编码失败）
 curl -sf http://localhost:8080/health
+# 以下 API 检查：若本地部署启用了 webui.token，需附加 -H "X-API-Token: <token>"
 curl -s http://localhost:8080/api/scheduler/records | grep -q success
 curl -s "http://localhost:8080/api/files/image?path=$(ls -d /path/not/exists 2>/dev/null)" -o /dev/null -w '%{http_code}\n'  # 403/404
 ```
