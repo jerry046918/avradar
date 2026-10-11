@@ -22,6 +22,7 @@ CRAWLER_INFO = {
     "fc2ppvdb": {"name": "FC2PPVDB", "url": "https://fc2ppvdb.com", "use_scraper": False, "cookie_type": "none"},
     "gyutto": {"name": "Gyutto", "url": "http://gyutto.com", "use_scraper": False, "cookie_type": "none"},
     "missav": {"name": "MissAV", "url": "https://missav.ws", "use_scraper": False, "cookie_type": "none"},
+    "netflav": {"name": "Netflav", "url": "https://netflav.com", "use_scraper": False, "cookie_type": "none"},
     "jav321": {"name": "JAV321", "url": "https://www.jav321.com", "use_scraper": False, "cookie_type": "none"},
     "javdb": {"name": "JavDB", "url": "https://javdb.com", "use_scraper": True, "cookie_type": "login", "cookie_note": "需要登录Cookie"},
     "mgstage": {"name": "MGStage", "url": "https://www.mgstage.com", "use_scraper": False, "cookie_type": "builtin", "cookie_note": "内置年龄验证"},
