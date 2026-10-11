@@ -48,9 +48,25 @@ def _next_data(html_text: str) -> dict:
     return json.loads(m.group(1))
 
 
-def _clean_list(items) -> list:
-    """字符串列表去空白，保持顺序"""
-    return [i.strip() for i in (items or []) if isinstance(i, str) and i.strip()]
+def _strip_lang_variants(items, prefer_east_asian=False) -> list:
+    """netflav的列表字段混有多语言变体：'jp:名'/'zh:名'/'en:NAME'等语言前缀项
+    与裸名并存。去掉前缀项并按原顺序去重；prefer_east_asian时优先保留东亚
+    文字名（同一女优的汉字名与罗马字名会同时以裸名出现，全保留会让同一人
+    变成两个条目，污染actress与命名模板）"""
+    names, seen = [], set()
+    for i in items or []:
+        if not isinstance(i, str):
+            continue
+        i = i.strip()
+        if not i or re.match(r'^[a-z]{2}:', i) or i in seen:
+            continue
+        seen.add(i)
+        names.append(i)
+    if prefer_east_asian:
+        east_asian = [n for n in names if re.search(r'[一-鿿぀-ヿ가-힣]', n)]
+        if east_asian:
+            names = east_asian
+    return names
 
 
 def parse_data(movie: MovieInfo):
@@ -86,8 +102,8 @@ def parse_data(movie: MovieInfo):
     movie.plot = (v.get('description') or '').strip() or None
     movie.cover = (v.get('preview_hp') or '').strip() or (v.get('preview') or '').strip() or None
 
-    movie.actress = _clean_list(v.get('actors')) or None
-    movie.genre = _clean_list(v.get('tags')) or None
+    movie.actress = _strip_lang_variants(v.get('actors'), prefer_east_asian=True) or None
+    movie.genre = _strip_lang_variants(v.get('tags')) or None
     # videoDate为ISO 8601时间戳，截取日期部分
     date_str = v.get('videoDate') or ''
     if re.match(r'\d{4}-\d{2}-\d{2}', date_str):
@@ -100,7 +116,7 @@ def parse_data(movie: MovieInfo):
     movie.serial = (v.get('series') or '').strip() or None
     movie.director = (v.get('director') or '').strip() or None
     movie.publisher = (v.get('studio') or '').strip() or None
-    movie.preview_pics = _clean_list(v.get('previewImages')) or None
+    movie.preview_pics = _strip_lang_variants(v.get('previewImages')) or None
     # category为中文类别串，含"无码/無碼"判定为无码
     category = v.get('category') or ''
     if category:
