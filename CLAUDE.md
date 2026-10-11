@@ -270,7 +270,7 @@ else:
 1. **Enable debug logging**: Set logging level to DEBUG to see full stack traces
 2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `avradar/core/registry.py`
 3. **Live crawler diagnosis**: `tools/diagnose_live_scraping.py` (flags: `--only a,b,c` to pick crawlers, `--direct` for no-proxy; uses `tools/diagnose_config.yml` via its own path — keep the trio together; masks real domains in output). `tools/diagnose_all_sites.py` does raw per-site reachability (proxy + direct). Never paste their raw output into conversation (domain discipline above)
-3a. **Per-crawler human verification**: `uv run python tools/verify_missav.py <番号>...` prints every parsed field plus the detail-page URL for eyeball comparison in a browser — output contains real metadata and must stay in the user's terminal
+3a. **Per-crawler human verification**: `uv run python tools/verify_missav.py <番号>...` prints every parsed field plus the detail-page URL for eyeball comparison in a browser — output contains real metadata and must stay in the user's terminal. Defaults to the local Clash proxy (`127.0.0.1:7897`, injected via `AVRADAR_NETWORK__PROXY_SERVER` since the ambient config usually leaves `proxy_server` null); `--proxy`/`--direct` to override
 4. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
 5. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
 6. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)
