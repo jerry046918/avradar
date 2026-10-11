@@ -142,9 +142,11 @@ Each crawler module follows a consistent pattern:
 - Use `.get()` method with defaults for optional dictionary access
 
 Cookie requirements by crawler (2026-10 verified; dead crawlers removed):
-- **No cookie needed**: jav321, airav, avwiki, dl_getchu, fc2, fc2ppvdb, gyutto
+- **No cookie needed**: jav321, airav, avwiki, dl_getchu, fc2, fc2ppvdb, gyutto, missav
 - **Built-in age verification**: mgstage, prestige (handled automatically)
 - **Login required**: javdb (browser cookies via `avradar/chromium.py`, or config-file cookie)
+
+missav specifics: site sits behind a Cloudflare managed challenge that cloudscraper cannot pass — the crawler uses a module-local `curl_cffi` session with Chrome TLS impersonation (`avradar/web/missav.py`). The domain is GFW-blocked: requests must go through the configured proxy (direct connection times out; NAS deployments need a proxy egress).
 
 Removed dead crawlers (2026-10): avsox, arzon, arzon_iv, fc2fan, njav.
 Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza. The `cid` selection group remains (empty) since ID routing still uses the data_src type. gyutto was removed then resurrected the same day (works via a Japan proxy node — needs a Clash rule routing its domain via that node).
@@ -268,6 +270,7 @@ else:
 1. **Enable debug logging**: Set logging level to DEBUG to see full stack traces
 2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `avradar/core/registry.py`
 3. **Live crawler diagnosis**: `tools/diagnose_live_scraping.py` (flags: `--only a,b,c` to pick crawlers, `--direct` for no-proxy; uses `tools/diagnose_config.yml` via its own path — keep the trio together; masks real domains in output). `tools/diagnose_all_sites.py` does raw per-site reachability (proxy + direct). Never paste their raw output into conversation (domain discipline above)
+3a. **Per-crawler human verification**: `uv run python tools/verify_missav.py <番号>...` prints every parsed field plus the detail-page URL for eyeball comparison in a browser — output contains real metadata and must stay in the user's terminal
 4. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
 5. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
 6. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)

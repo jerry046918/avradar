@@ -30,6 +30,7 @@ CASES = [
     ('airav',     'IPX-177',        'dvdid', ('actress',)),
     ('avwiki',    'SSIS-698',       'dvdid', ('actress',)),
     ('mgstage',   'ABP-647',        'dvdid', ('actress', 'publish_date')),
+    ('missav',    'IPX-177',        'dvdid', ('actress', 'publish_date')),
     ('prestige',  'ABP-647',        'dvdid', ('actress',)),
     ('fc2',       'FC2-718323',     'dvdid', ('actress',)),
     ('fc2ppvdb',  'FC2-718323',     'dvdid', ('actress',)),

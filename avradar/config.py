@@ -28,6 +28,7 @@ class CrawlerID(str, Enum):
     jav321 = 'jav321'
     javdb = 'javdb'
     mgstage = 'mgstage'
+    missav = 'missav'
     prestige = 'prestige'
 
 
