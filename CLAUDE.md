@@ -19,8 +19,9 @@ LLM providers content-filter this project's subject matter. Filtering is **densi
 ## Build & Test Commands
 
 ```bash
-# Install dependencies
-uv sync
+# Install dependencies (development: pytest/flake8/httpx live in the `dev` extra —
+# a bare `uv sync` PRUNES them from the venv and breaks test collection)
+uv sync --extra dev
 
 # Run the CLI application
 uv run avradar
@@ -54,6 +55,8 @@ uv run flake8 avradar/ --select=F821   # repo-wide: must be zero
 ```
 
 **Test env quirk (this machine)**: always prefix pytest with `AVRADAR_CONFIG=config.yml`. Without it, `/app/config` resolves to `D:\app\config` on Windows (drive-relative path), the user's REAL deployment config loads (minimum_size=50MB etc.), and test_avid/test_file fail environmentally (~106 passed instead of 116+). CI on GitHub runners doesn't hit this (`/app/config` doesn't exist there).
+
+**Online crawler tests additionally need a proxy**: the repo-root dev config has `proxy_server: null`, so GFW-blocked crawlers (missav etc.) time out going direct. Prefix with `AVRADAR_NETWORK__PROXY_SERVER=http://127.0.0.1:7897` (confz nested-key env override; same mechanism `tools/verify_crawler.py` uses).
 
 ## Docker Release Pipeline (tar distribution, no registry)
 
@@ -97,7 +100,7 @@ avradar/
 │   ├── naming.py          #   generate_names + 文件名合法化/截断
 │   ├── pipeline.py        #   _scrape_movies 七步管线 + run_normal_mode(_with_callback)
 │   ├── progress.py        #   TqdmProgress / CallbackProgress 进度适配器
-│   ├── alias.py           #   女优别名表
+│   ├── alias.py           #   女优别名表（数据文件 data/actress_alias.json）
 │   ├── artwork.py         #   封面下载/海报处理
 │   └── translate.py       #   翻译服务
 ├── utils/                 # strings / fs / images / misc 通用工具（无内部依赖）
@@ -151,7 +154,7 @@ missav specifics: site sits behind a Cloudflare managed challenge that cloudscra
 netflav specifics: two-hop crawler — search page (`?type=title&keyword=<dvdid>`) then detail page by internal videoId token; both pages carry `__NEXT_DATA__` JSON which the crawler parses instead of DOM (`avradar/web/netflav.py`). Result matching is anchored on the normalized `code` field (same semantics as jav321's norm_id). Plain requests pass (no CF challenge), the domain is not GFW-blocked, and edge SSL resets (~1/6) are retried once in-module.
 
 Removed dead crawlers (2026-10): avsox, arzon, arzon_iv, fc2fan, njav.
-Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza. The `cid` selection group remains (empty) since ID routing still uses the data_src type. gyutto was removed then resurrected the same day (works via a Japan proxy node — needs a Clash rule routing its domain via that node).
+Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza. The `cid` selection group remains since ID routing still uses the data_src type (gyutto lives there in deployments that enable it — it needs a Clash rule routing its domain via a Japan node).
 
 ### ID Extraction (`avradar/avid.py`)
 - `get_id()`: Extracts DVD ID from filename using regex patterns
@@ -262,17 +265,19 @@ else:
 
 1. Create `avradar/web/<name>.py`
 2. Import base utilities: `from avradar.web.base import *`
-3. Define `parse_data(movie: MovieInfo)` function
-4. Add crawler name to `CrawlerID` enum in `config.py`
-5. Add a row to `CASES` in `unittest/test_crawler_structure.py` (crawler name, a verified avid, dvdid/cid, extra required fields), then run `uv run pytest unittest/test_crawler_structure.py -k <name>` to confirm it passes. Never assert on or log field values — test output must contain field names only
-6. Update `CRAWLER_INFO` in `avradar/api/crawlers.py` with cookie type info
+3. Define `parse_data(movie: MovieInfo)` function. Field conventions: `duration` = minutes as a string, `publish_date` = `YYYY-MM-DD` string, list fields = `None` when empty (not `[]`)
+4. If the crawler reaches the movie via search, anchor results on the queried avid (normalize to "letter label + digits", see `norm_id` in jav321/netflav) and reject fuzzy-search mismatches — a wrong movie's data silently entering the summary is worse than a miss
+5. Add crawler name to `CrawlerID` enum in `config.py`
+6. Add a row to `CASES` in `unittest/test_crawler_structure.py` (crawler name, a verified avid, dvdid/cid, extra required fields), then run `uv run pytest unittest/test_crawler_structure.py -k <name>` to confirm it passes. Never assert on or log field values — test output must contain field names only
+7. Update `CRAWLER_INFO` in `avradar/api/crawlers.py` with cookie type info
+8. Hand the crawler to the user for human verification: `uv run python tools/verify_crawler.py <name> <avid>` (parsed values must never enter the LLM conversation — see discipline above)
 
 ## Debugging Tips
 
 1. **Enable debug logging**: Set logging level to DEBUG to see full stack traces
 2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `avradar/core/registry.py`
 3. **Live crawler diagnosis**: `tools/diagnose_live_scraping.py` (flags: `--only a,b,c` to pick crawlers, `--direct` for no-proxy; uses `tools/diagnose_config.yml` via its own path — keep the trio together; masks real domains in output). `tools/diagnose_all_sites.py` does raw per-site reachability (proxy + direct). Never paste their raw output into conversation (domain discipline above)
-3a. **Per-crawler human verification**: `uv run python tools/verify_crawler.py <爬虫名> <番号>...` prints every parsed field plus the detail-page URL for eyeball comparison in a browser — output contains real metadata and must stay in the user's terminal. Defaults to the local Clash proxy (`127.0.0.1:7897`, injected via `AVRADAR_NETWORK__PROXY_SERVER` since the ambient config usually leaves `proxy_server` null); `--proxy`/`--direct` to override
-4. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
-5. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
-6. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)
+4. **Per-crawler human verification**: `uv run python tools/verify_crawler.py <爬虫名> <番号>...` prints every parsed field plus the detail-page URL for eyeball comparison in a browser — output contains real metadata and must stay in the user's terminal. Defaults to the local Clash proxy (`127.0.0.1:7897`, injected via `AVRADAR_NETWORK__PROXY_SERVER` since the ambient config usually leaves `proxy_server` null); `--proxy`/`--direct` to override
+5. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
+6. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
+7. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)
