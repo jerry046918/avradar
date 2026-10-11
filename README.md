@@ -38,16 +38,22 @@ docker compose up -d
 
 ## 配置
 
-编辑 `config.yml` 选择数据源、命名模板、翻译引擎等（各项均有注释说明），也可在 WebUI 中在线修改。
+编辑 `config.yml` 选择数据源、命名模板、翻译引擎等（各项均有注释说明），也可在 WebUI 中在线修改。部分数据源所在域名被墙，需在 `network.proxy_server` 配置代理（Docker 部署可用环境变量 `AVRADAR_NETWORK__PROXY_SERVER`，如指向宿主机 Clash）。
 
 ## 测试
 
 ```bash
+# 测试依赖（pytest 等在 dev extra 中，裸 uv sync 不含）
+uv sync --extra dev
+
 # 离线单测（与 CI 一致）
 uv run pytest unittest/ -m "not online and not exe"
 
-# 在线爬虫结构测试（需网络）
+# 在线爬虫结构测试（需网络；部分数据源需代理）
 uv run pytest unittest/test_crawler_structure.py
+
+# 前端 yaml.js 行为锚点测试（需 Node >= 22）
+node unittest/js/yaml.test.mjs
 ```
 
 ## 许可

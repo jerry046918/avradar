@@ -34,7 +34,7 @@ jobs:
         python-version: '3.10'
 
     - name: Install dependencies
-      run: uv sync
+      run: uv sync --extra dev   # pytest 等在 dev extra；裸 sync 会缺测试依赖
 
     - name: Run offline unit tests
       run: uv run pytest unittest/ -m "not online and not exe"
