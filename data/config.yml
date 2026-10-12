@@ -6,7 +6,8 @@ crawler:
   - actress
   respect_site_avid: true
   selection:
-    cid: []
+    cid:
+    - gyutto
     fc2:
     - fc2
     - fc2ppvdb
@@ -20,12 +21,14 @@ crawler:
     - jav321
     - airav
     - avwiki
+    - missav
+    - netflav
   sleep_after_scraping: PT0S
   use_javdb_cover: fallback
 crawler_cookies: {}
 network:
   proxy_free: {}
-  proxy_server: null
+  proxy_server: http://host.docker.internal:7897/
   retry: 3
   timeout: PT30S
 other:
@@ -47,7 +50,7 @@ scanner:
   - '@Recycle'
   - '#回收站'
   ignored_id_pattern: []
-  input_directory: /app/media
+  input_directory: /app/media/input
   manual: false
   minimum_size: 50MB
   skip_nfo_dir: false
@@ -89,7 +92,7 @@ summarizer:
     length_maximum: 200
     max_actress_count: 10
     name_max_length: 255
-    output_folder_pattern: /app/media/output/{num}
+    output_folder_pattern: /app/media/output/{actress}/{num}
   title:
     remove_trailing_actor_name: false
 translator:
