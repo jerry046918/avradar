@@ -1,4 +1,6 @@
 """与操作nfo文件相关的功能"""
+from datetime import datetime
+
 from lxml.etree import tostring
 from lxml.builder import E
 
@@ -90,6 +92,10 @@ def write_nfo(info: MovieInfo, nfo_file):
     # 发行日期。文档中关于'year'字段的说明: Do not use. Use <premiered> instead
     if info.publish_date:
         nfo.append(E.premiered(info.publish_date))
+
+    # 入库时间（Kodi标准字段，格式YYYY-MM-DD HH:MM:SS）。播放器（如Nova TV）
+    # 以此作为"添加时间"排序；缺失时播放器只能把重扫到的条目当成新添加
+    nfo.append(E.dateadded(datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
 
     # 原文是 Production studio: 因此这里写入的是影片制作商
     if info.producer:
