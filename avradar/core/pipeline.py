@@ -165,7 +165,9 @@ def _scrape_movies(all_movies, hook, stop_flag=None):
                 # 步骤7: 写入NFO
                 hook.step(step_index, '写入NFO')
                 try:
-                    write_nfo(movie.info, movie.nfo_file)
+                    write_nfo(movie.info, movie.nfo_file,
+                              poster_file=movie.poster_file,
+                              fanart_file=movie.fanart_file)
                 except Exception as e:
                     logger.error(f'[{movie_id}] 步骤 {step_index} 写入NFO失败: {type(e).__name__}: {e}')
                     raise

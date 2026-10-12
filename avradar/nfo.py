@@ -1,4 +1,5 @@
 """与操作nfo文件相关的功能"""
+import os
 from datetime import datetime
 
 from lxml.etree import tostring
@@ -9,7 +10,7 @@ from avradar.datatype import MovieInfo
 from avradar.config import Cfg
 
 
-def write_nfo(info: MovieInfo, nfo_file):
+def write_nfo(info: MovieInfo, nfo_file, poster_file=None, fanart_file=None):
     """将存储了影片信息的'info'写入到nfo文件中"""
     # NFO spec: https://kodi.wiki/view/NFO_files/Movies
     nfo = E.movie()
@@ -19,6 +20,14 @@ def write_nfo(info: MovieInfo, nfo_file):
         nfo.append(E.title(info.nfo_title))
     else:
         nfo.append(E.title(info.title))
+
+    # 封面与背景图。Kodi优先读thumb/fanart标签；缺省时退回文件名约定匹配，
+    # 而同名单图(.jpg)约定并不可靠（会退化为自动截图），因此显式写入文件名
+    # （相对影片目录，库迁移后依然有效）
+    if poster_file:
+        nfo.append(E.thumb(os.path.basename(poster_file)))
+    if fanart_file:
+        nfo.append(E.fanart(E.thumb(os.path.basename(fanart_file))))
 
     # 仅在标题被处理过时'ori_title'字段才会有值
     if info.ori_title:
