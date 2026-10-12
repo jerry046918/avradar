@@ -74,7 +74,8 @@ def test_parallel_crawler_emits_per_crawler_events(monkeypatch):
     monkeypatch.setitem(sys.modules, 'avradar.web.stub_bad', bad_mod)
 
     cfg = SimpleNamespace(
-        crawler=SimpleNamespace(selection={'normal': ['stub_ok', 'stub_bad']}),
+        crawler=SimpleNamespace(selection={'normal': ['stub_ok', 'stub_bad']},
+                                required_keys=[], early_exit=True),
         network=SimpleNamespace(retry=1, timeout=SimpleNamespace(total_seconds=lambda: 1)))
     monkeypatch.setattr(C, 'Cfg', lambda: cfg)
 

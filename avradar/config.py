@@ -120,6 +120,8 @@ class UseJavDBCover(str, Enum):
 class Crawler(BaseConfig):
     selection: CrawlerSelect
     required_keys: list[MovieInfoField]
+    # 必填字段集齐后提前收工，不再等待其余爬虫（详见 parallel_crawler）
+    early_exit: bool = True
     hardworking: bool
     respect_site_avid: bool
     sleep_after_scraping: Duration

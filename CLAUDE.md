@@ -114,7 +114,7 @@ avradar/
 Dependency direction: `utils → (none)`; `config/datatype/avid → utils/config`; `web → config/datatype`; `core → config/datatype/utils/web.base/nfo/cropper`; `scanner → config/datatype/avid/utils`; `scheduler → core/scanner`; `server/api/task_manager` never import `cli` or `__main__`; only `cli` touches terminal side effects (print hijack, pretty_errors, stdout reconfigure).
 
 ### Core Processing Pipeline (`avradar/core/`)
-- `crawler.parallel_crawler()`: Multi-threaded scraping from multiple sites
+- `crawler.parallel_crawler()`: Multi-threaded scraping from multiple sites, with early exit — once the union of successful crawlers covers `crawler.required_keys`, a 2s grace period elapses and remaining threads are abandoned (daemon; their late progress events are suppressed via a cutoff event so they can't pollute the next movie's progress). Priority (`selection` list order) only governs merge order in the summarizer, never scrape scheduling
 - `summarizer.info_summary()`: Aggregates data from all sources into final MovieInfo
 - `pipeline.run_normal_mode()`: Main processing pipeline for all movies (CLI)
 - `pipeline.run_normal_mode_with_callback()`: Pipeline variant for WebUI/scheduled scans with progress callbacks
@@ -212,7 +212,9 @@ FastAPI-based web interface with:
 ## Configuration
 
 The repo-root `config.yml` is the developer's personal runtime config (gitignored); `data/config.yml` is the tracked deployment template used by Docker and the WebUI config template; `data/config.default.yml` is the first-boot default config template (server's `create_default_config` reads it and substitutes the literal `{media_dir}` token — token appears exactly once, do not add comments to this file; output must stay byte-identical, see `unittest/` golden behavior). Customize:
-- `crawler.selection`: Which crawlers to use for different video types (normal, fc2, cid, getchu, gyutto)
+- `crawler.selection`: Which crawlers to use for different video types (normal, fc2, cid, getchu, gyutto); list order = summarizer merge priority (first source wins per field, later ones fill gaps)
+- `crawler.required_keys`: Fields the final info must have (also validated post-summary); doubles as the early-exit criterion
+- `crawler.early_exit` (default true): stop waiting for stragglers once successful crawlers jointly cover `required_keys` (2s grace); empty `required_keys` disables it
 - `summarizer.path.output_folder_pattern`: Output directory naming pattern
 - `summarizer.path.basename_pattern`: File naming pattern
 - `summarizer.path.hard_link`: Use hard links instead of moving files
