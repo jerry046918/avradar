@@ -411,7 +411,10 @@ async def backfill_output_dir():
                 by_template += 1
 
         if found_dir:
-            scheduler.history.update_output_dir(key, found_dir)
+            # basename 取目录内唯一nfo的文件名主干（整理时nfo即以basename命名）
+            nfos = [f for f in os.listdir(found_dir) if f.lower().endswith('.nfo')]
+            basename = nfos[0][:-4] if len(nfos) == 1 else None
+            scheduler.history.update_output_dir(key, found_dir, basename)
             updated += 1
         else:
             skipped += 1

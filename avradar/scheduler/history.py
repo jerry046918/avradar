@@ -19,6 +19,7 @@ class ScanResult:
     status: str  # pending, success, failed
     last_attempt: str
     output_dir: str = ""      # 输出目录路径
+    basename: str = ""        # 整理时生成的basename（含属性后缀，封面按它定位）
     attempt_count: int = 0
     error_message: str = ""
 
@@ -100,11 +101,13 @@ class ScanHistory:
                 self.records[key].last_attempt = datetime.now().isoformat()
                 self._save()
 
-    def update_output_dir(self, key: str, output_dir: str):
-        """更新记录的输出目录"""
+    def update_output_dir(self, key: str, output_dir: str, basename: str = None):
+        """更新记录的输出目录与整理时的basename"""
         with self._lock:
             if key in self.records:
                 self.records[key].output_dir = output_dir
+                if basename:
+                    self.records[key].basename = basename
                 self._save()
 
     def batch_remove_records(self, keys: List[str]):
@@ -176,6 +179,7 @@ class ScanOutcome:
     success: bool
     already_exists: bool = False
     save_dir: str = ''
+    basename: str = ''
     error: str = ''
 
 
@@ -193,6 +197,7 @@ def classify_progress_event(event: dict) -> Optional[ScanOutcome]:
         success=True if already else event.get('success', True),
         already_exists=already,
         save_dir=event.get('save_dir', '') or '',
+        basename=event.get('basename', '') or '',
         error=event.get('error', '') or '',
     )
 
@@ -204,5 +209,6 @@ def record_outcome(history: ScanHistory, outcome: ScanOutcome) -> str:
         return 'failed'
     history.mark_success(outcome.dvdid)
     if outcome.save_dir:
-        history.update_output_dir(outcome.dvdid, outcome.save_dir)
+        history.update_output_dir(outcome.dvdid, outcome.save_dir,
+                                  outcome.basename or None)
     return 'exists' if outcome.already_exists else 'success'

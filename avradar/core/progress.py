@@ -126,6 +126,9 @@ class CallbackProgress:
             data["already_exists"] = True
         if save_dir:
             data["save_dir"] = save_dir
+        # 整理时实际生成的basename（含 -UC 等属性后缀），展示层按它精确定位封面
+        if getattr(movie, 'basename', None):
+            data["basename"] = movie.basename
         if error:
             data["error"] = error
         self._send(data)

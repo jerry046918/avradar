@@ -44,7 +44,7 @@ export function coverPattern() {
 
 /**
  * 加载单条记录的封面
- * @param {{output_dir?:string, dvdid?:string, pattern?:string}} rec 记录信息
+ * @param {{output_dir?:string, dvdid?:string, basename?:string, pattern?:string}} rec 记录信息
  * @param {number} gen 发起渲染时的代数（nextGen() 返回值）
  * @returns {Promise<string|null>} 成功返回已登记的 blob URL（调用方勿自行
  *   revoke，翻代/卸载时由本模块统一回收）；无封面或已翻代 → null
@@ -53,7 +53,9 @@ export async function loadCover(rec, gen) {
     const { output_dir, dvdid } = rec || {};
     const pattern = rec?.pattern || DEFAULT_PATTERN;
     if (!output_dir || !dvdid) return null;
-    const stem = String(pattern).replaceAll('{num}', dvdid);
+    // 整理时实际生成的basename（含-UC等属性后缀）优先；旧记录无此字段时
+    // 回退到模板渲染（仅替换{num}的模板可命中）
+    const stem = rec?.basename || String(pattern).replaceAll('{num}', dvdid);
     for (const ext of EXT_CHAIN) {
         let url;
         try {

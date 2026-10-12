@@ -321,7 +321,7 @@ function recordCard(r, cgen, pattern) {
     // 封面：探测失败/无 output_dir 时保留番号占位块
     const cover = el('div', { className: 'lib-cover' },
         el('span', { className: 'lib-cover-ph' }, num));
-    loadCover({ output_dir: r.output_dir, dvdid: key, pattern }, cgen)
+    loadCover({ output_dir: r.output_dir, dvdid: key, basename: r.basename, pattern }, cgen)
         .then(url => {
             // null = 无封面/网络失败/已翻代（迟到 blob 模块内已自行回收）
             if (!url || !cover.isConnected) return;

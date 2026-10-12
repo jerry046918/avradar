@@ -335,7 +335,7 @@ function recordCard(r, cgen, pattern) {
 
     const cover = el('div', { className: 'dash-cover' },
         el('span', { className: 'dash-cover-ph' }, num));
-    loadCover({ output_dir: r.output_dir, dvdid: r.dvdid || r.cid, pattern }, cgen)
+    loadCover({ output_dir: r.output_dir, dvdid: r.dvdid || r.cid, basename: r.basename, pattern }, cgen)
         .then(url => {
             // null = 无封面/网络失败/已翻代（迟到 blob 模块内已自行回收）
             if (!url || !cover.isConnected) return;
