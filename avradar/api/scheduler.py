@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from dataclasses import asdict
 
-from avradar.api.fsops import (_delete_allowed_roots, _within_any_root,
+from avradar.scheduler.fsops import (_delete_allowed_roots, _within_any_root,
     _is_safe_to_delete_dir, _cleanup_empty_parents,
     _find_output_dir_by_hardlink, _find_output_dir_by_template)
 from avradar.scheduler import get_scheduler

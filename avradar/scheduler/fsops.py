@@ -1,6 +1,7 @@
-"""文件删除与输出目录定位的安全助手（API 层共享）"""
+"""文件删除与输出目录定位的安全助手（scheduler 包内共享：API 路由与定期清理）"""
 import os
 import re
+import shutil
 import pathlib
 from typing import List
 
@@ -58,14 +59,14 @@ def _within_any_root(path: str, roots: list) -> bool:
     return False
 
 
-def _is_safe_to_delete_dir(path: str) -> bool:
+def _is_safe_to_delete_dir(path: str, roots: list = None) -> bool:
     """验证路径是否安全删除：绝对路径、组件数>1、且位于允许的根目录内"""
     if not path or not os.path.isabs(path):
         return False
     parts = pathlib.PurePath(path).parts
     if len(parts) <= 1:
         return False
-    return _within_any_root(path, _delete_allowed_roots())
+    return _within_any_root(path, roots if roots is not None else _delete_allowed_roots())
 
 
 def _cleanup_empty_parents(deleted_path: str):
@@ -129,3 +130,71 @@ def _find_output_dir_by_template(num: str, pattern: str) -> str:
         if dirname.startswith(num) or f"{num}.nfo" in filenames:
             return dirpath
     return ""
+
+
+def _collect_file_stats(paths) -> tuple:
+    """收集仍存在的文件路径与按 (st_dev, st_ino) 去重后的总大小（硬链只计一次）"""
+    total = 0
+    seen = set()
+    existing = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        existing.append(p)
+        key = (st.st_dev, st.st_ino)
+        if key not in seen:
+            seen.add(key)
+            total += st.st_size
+    return existing, total
+
+
+def delete_record_files(record, allowed_roots: list = None) -> dict:
+    """删除单条记录的源文件与输出目录（手动批量删除与定期清理共用）。
+
+    返回 {deleted_files, deleted_dir, freed_bytes, warnings}；freed_bytes 为删除前
+    统计（含被跳过路径的近似值），越界/失败只记警告不抛异常。
+    """
+    roots = allowed_roots if allowed_roots is not None else _delete_allowed_roots()
+    deleted_files = []
+    deleted_dir = ''
+    warnings = []
+
+    out_dir = getattr(record, 'output_dir', '') or ''
+    candidates = []
+    if out_dir and os.path.isdir(out_dir):
+        for dirpath, _, filenames in os.walk(out_dir):
+            candidates.extend(os.path.join(dirpath, fn) for fn in filenames)
+    candidates.extend(record.files)
+    _, freed_bytes = _collect_file_stats(candidates)
+
+    if out_dir:
+        if _is_safe_to_delete_dir(out_dir, roots) and os.path.isdir(out_dir):
+            try:
+                shutil.rmtree(out_dir)
+                deleted_dir = out_dir
+                _cleanup_empty_parents(out_dir)
+            except Exception as e:
+                warnings.append(f"删除输出目录失败: {e}")
+        elif os.path.isdir(out_dir):
+            warnings.append(f"输出目录路径不安全，跳过: {out_dir}")
+
+    for f in record.files:
+        if not os.path.isfile(f):
+            continue
+        if not _within_any_root(f, roots):
+            warnings.append(f"源文件不在允许的目录内，跳过: {f}")
+            continue
+        try:
+            os.remove(f)
+            deleted_files.append(f)
+        except Exception as e:
+            warnings.append(f"删除源文件失败 {f}: {e}")
+
+    return {
+        "deleted_files": deleted_files,
+        "deleted_dir": deleted_dir,
+        "freed_bytes": freed_bytes,
+        "warnings": warnings,
+    }

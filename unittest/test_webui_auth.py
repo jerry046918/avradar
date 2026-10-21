@@ -123,7 +123,7 @@ def test_create_folder_outside_media_root_forbidden(client, no_token, media_root
 
 
 def test_within_any_root():
-    from avradar.api.fsops import _within_any_root
+    from avradar.scheduler.fsops import _within_any_root
     roots = [r'C:\media', '/tmp/out']
     assert _within_any_root(r'C:\media\sub\dir', roots)
     assert not _within_any_root(r'C:\Windows\system32', roots)
