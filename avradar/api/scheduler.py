@@ -1,17 +1,18 @@
 """定时扫描相关的 API 路由"""
 import os
-import shutil
 import yaml
 import logging
+from datetime import datetime
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dataclasses import asdict
 
-from avradar.scheduler.fsops import (_delete_allowed_roots, _within_any_root,
-    _is_safe_to_delete_dir, _cleanup_empty_parents,
-    _find_output_dir_by_hardlink, _find_output_dir_by_template)
+from avradar.scheduler.fsops import (_find_output_dir_by_hardlink,
+    _find_output_dir_by_template, delete_record_files)
 from avradar.scheduler import get_scheduler
+from avradar.scheduler.retention import get_retention_cleaner, run_cleanup_once
+from avradar.scheduler.history import is_expired
 from avradar.config import Cfg
 from avradar.utils.misc import resource_path
 
@@ -101,12 +102,26 @@ class BatchDeleteFilesRequest(BaseModel):
     keys: List[str]
 
 
+class FavoriteRequest(BaseModel):
+    """收藏切换请求"""
+    key: str
+    favorite: bool
+
+
+class RetentionConfigureRequest(BaseModel):
+    """定期清理配置请求"""
+    enabled: bool
+    retain_days: int = Field(ge=1, le=3650)
+
+
 class ScanResultSnapshot:
     """Read-only snapshot of a ScanResult for batch operations"""
-    def __init__(self, status, output_dir, files):
+    def __init__(self, status, output_dir, files, dvdid='', cid=None):
         self.status = status
         self.output_dir = output_dir
         self.files = files
+        self.dvdid = dvdid
+        self.cid = cid
 
 
 
@@ -213,7 +228,8 @@ async def get_all_records(
     status: str = Query("all", description="过滤状态: all, success, failed, pending"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(50, ge=1, le=500, description="每页数量"),
-    search: str = Query(None, description="搜索关键词（匹配ID或文件名）")
+    search: str = Query(None, description="搜索关键词（匹配ID或文件名）"),
+    favorite: bool = Query(None, description="按收藏状态过滤（与 status 叠加）")
 ):
     """获取所有刮削记录，支持分页和过滤"""
     try:
@@ -221,7 +237,7 @@ async def get_all_records(
 
         # 获取过滤后的记录
         status_filter = None if status == "all" else status
-        records = scheduler.history.get_all(status_filter)
+        records = scheduler.history.get_all(status_filter, favorite=favorite)
 
         # 搜索过滤
         if search:
@@ -316,10 +332,9 @@ async def batch_delete_files(request: BatchDeleteFilesRequest):
                     status=record.status,
                     output_dir=record.output_dir,
                     files=list(record.files),
+                    dvdid=record.dvdid,
+                    cid=record.cid,
                 )
-
-    # 删除操作只允许发生在 输入目录/媒体目录/输出根 内
-    delete_roots = _delete_allowed_roots()
 
     for key in request.keys:
         record = snapshot.get(key)
@@ -330,58 +345,133 @@ async def batch_delete_files(request: BatchDeleteFilesRequest):
             results.append({"key": key, "success": False, "error": "仅可删除成功的记录"})
             continue
 
-        deleted_files = []
-        deleted_dir = ""
-        errors = []
+        result = delete_record_files(record)
+        deleted_files = result['deleted_files']
+        deleted_dir = result['deleted_dir']
+        errors = list(result['warnings'])
 
-        # Delete output directory
-        if record.output_dir:
-            if _is_safe_to_delete_dir(record.output_dir) and os.path.isdir(record.output_dir):
-                try:
-                    shutil.rmtree(record.output_dir)
-                    deleted_dir = record.output_dir
-                    _cleanup_empty_parents(record.output_dir)
-                except Exception as e:
-                    errors.append(f"删除输出目录失败: {e}")
-            elif not _is_safe_to_delete_dir(record.output_dir):
-                errors.append(f"输出目录路径不安全，跳过: {record.output_dir}")
-
-        # Delete source files
-        for f in record.files:
-            if not os.path.isfile(f):
-                continue
-            if not _within_any_root(f, delete_roots):
-                errors.append(f"源文件不在允许的目录内，跳过: {f}")
-                continue
-            try:
-                os.remove(f)
-                deleted_files.append(f)
-            except Exception as e:
-                errors.append(f"删除源文件失败 {f}: {e}")
+        # 手动删除同样入删除台账（持久审计）
+        scheduler.deletion_log.add_entry(
+            dvdid=record.dvdid, cid=record.cid, trigger='manual',
+            files=deleted_files, output_dir=deleted_dir,
+            freed_bytes=result['freed_bytes'], warnings=errors)
 
         keys_to_remove.append(key)
 
-        if errors:
-            results.append({
-                "key": key,
-                "success": True,
-                "deleted_source_files": deleted_files,
-                "deleted_output_dir": deleted_dir,
-                "warnings": errors
-            })
-        else:
-            results.append({
-                "key": key,
-                "success": True,
-                "deleted_source_files": deleted_files,
-                "deleted_output_dir": deleted_dir
-            })
+        results.append({
+            "key": key,
+            "success": True,
+            "deleted_source_files": deleted_files,
+            "deleted_output_dir": deleted_dir,
+            "freed_bytes": result['freed_bytes'],
+            **({"warnings": errors} if errors else {}),
+        })
 
     # Remove all processed records in a single locked save
     if keys_to_remove:
         scheduler.history.batch_remove_records(keys_to_remove)
 
     return {"success": True, "results": results}
+
+
+@router.post("/record/favorite")
+async def set_record_favorite(request: FavoriteRequest):
+    """切换记录收藏（反向保留豁免标记）"""
+    scheduler = get_scheduler()
+    if not scheduler.history.set_favorite(request.key, request.favorite):
+        raise HTTPException(status_code=404, detail=f"未找到记录: {request.key}")
+    return {"success": True, "key": request.key, "favorite": request.favorite}
+
+
+@router.get("/retention")
+async def get_retention_status():
+    """定期清理当前配置与状态"""
+    cfg = Cfg().retention
+    cleaner = get_retention_cleaner()
+    expired = sum(1 for r in get_scheduler().history.get_all('success')
+                  if is_expired(r, cfg.retain_days))
+    status = cleaner.get_status()
+    return {
+        "success": True,
+        "config": {"enabled": cfg.enabled, "retain_days": cfg.retain_days},
+        "last_cleanup_time": status['last_cleanup_time'],
+        "cleanup_count": status['cleanup_count'],
+        "expired_count": expired,
+    }
+
+
+@router.get("/retention/preview")
+async def get_retention_preview():
+    """未收藏成功记录的到期预览（remaining_days<0 即已到期）"""
+    cfg = Cfg().retention
+    now = datetime.now()
+    items = []
+    for r in get_scheduler().history.get_all('success', favorite=False):
+        ref = r.success_at or r.last_attempt
+        try:
+            age = (now - datetime.fromisoformat(ref)).total_seconds() / 86400
+        except (ValueError, TypeError):
+            continue
+        items.append({
+            "key": r.dvdid or r.cid, "dvdid": r.dvdid, "success_at": ref,
+            "age_days": round(age, 2),
+            "remaining_days": round(cfg.retain_days - age, 2),
+            "size_bytes": r.size_bytes,
+        })
+    items.sort(key=lambda x: x['remaining_days'])
+    return {"success": True, "items": items}
+
+
+@router.post("/retention/configure")
+async def configure_retention(request: RetentionConfigureRequest):
+    """配置定期清理：持久化 + 清理线程即时起停"""
+    cleaner = get_retention_cleaner()
+    cleaner.configure(enabled=request.enabled, retain_days=request.retain_days)
+    save_retention_config_to_file(enabled=request.enabled,
+                                  retain_days=request.retain_days)
+    if request.enabled:
+        cleaner.start()
+    else:
+        cleaner.stop()
+    return {
+        "success": True,
+        "message": "定期清理配置已更新并保存",
+        "status": cleaner.get_status(),
+    }
+
+
+@router.post("/retention/run")
+async def run_retention_now():
+    """手动立即执行一轮清理"""
+    scheduler = get_scheduler()
+    report = run_cleanup_once(
+        history=scheduler.history,
+        execution_logs=scheduler.execution_logs,
+        deletion_log=scheduler.deletion_log,
+        retain_days=Cfg().retention.retain_days)
+    return {"success": True, "report": report}
+
+
+@router.get("/deletions")
+async def get_deletions(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    search: str = Query(None),
+):
+    """删除台账分页查询"""
+    scheduler = get_scheduler()
+    return {
+        "success": True,
+        **scheduler.deletion_log.get_logs(page=page, page_size=page_size, search=search),
+        "statistics": scheduler.deletion_log.get_statistics(),
+    }
+
+
+@router.post("/deletions/clear")
+async def clear_deletions():
+    """清空删除台账"""
+    get_scheduler().deletion_log.clear_logs()
+    return {"success": True, "message": "已清空删除台账"}
 
 
 
