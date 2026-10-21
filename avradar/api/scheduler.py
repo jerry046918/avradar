@@ -60,6 +60,25 @@ def save_scheduler_config_to_file(enabled: bool, interval_minutes: int, retry_fa
     logger.info(f"定时扫描配置已保存到: {config_path}")
 
 
+def save_retention_config_to_file(enabled: bool, retain_days: int):
+    """将定期清理配置保存到配置文件（读旧→只改 retention 键→写回）"""
+    config_path = get_config_path()
+
+    if os.path.exists(config_path):
+        with open(config_path, 'r', encoding='utf-8') as f:
+            existing_config = yaml.safe_load(f) or {}
+    else:
+        existing_config = {}
+
+    existing_config['retention'] = {'enabled': enabled, 'retain_days': retain_days}
+
+    with open(config_path, 'w', encoding='utf-8') as f:
+        yaml.dump(existing_config, f, allow_unicode=True, default_flow_style=False)
+
+    Cfg.confz_instance = None
+    logger.info(f"定期清理配置已保存到: {config_path}")
+
+
 class SchedulerConfig(BaseModel):
     """调度器配置"""
     enabled: bool = False

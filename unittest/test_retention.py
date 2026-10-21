@@ -4,6 +4,8 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from avradar.scheduler.history import ScanHistory, ScanResult, is_expired
@@ -227,3 +229,66 @@ def test_cleaner_configure_and_status(tmp_path):
     status = c.get_status()
     assert status['enabled'] is False and status['retain_days'] == 3
     assert 'last_cleanup_time' in status and 'cleanup_count' in status
+
+
+# ---------- 配置 ----------
+# 注意：confz 的 FileSource 在类定义时冻结路径，改 AVRADAR_CONFIG 后必须同时
+# 刷新 Cfg.CONFIG_SOURCES（照 test_webui_auth.py 的 fixture 模式），否则读到旧文件。
+
+@pytest.fixture
+def fresh_config_env():
+    """测试期间把配置源指向仓库部署模板，退出时还原全部状态"""
+    import os
+    from avradar import config as avconfig
+    saved = {k: os.environ.get(k) for k in
+             ('AVRADAR_CONFIG', 'AVRADAR_RETENTION__ENABLED', 'AVRADAR_RETENTION__RETAIN_DAYS')}
+    os.environ['AVRADAR_CONFIG'] = str(Path(__file__).parent.parent / 'data' / 'config.yml')
+    for k in ('AVRADAR_RETENTION__ENABLED', 'AVRADAR_RETENTION__RETAIN_DAYS'):
+        os.environ.pop(k, None)
+    avconfig.Cfg.confz_instance = None
+    avconfig.Cfg.CONFIG_SOURCES = avconfig.get_config_source()
+    yield avconfig
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    avconfig.Cfg.confz_instance = None
+    avconfig.Cfg.CONFIG_SOURCES = avconfig.get_config_source()
+
+
+def test_retention_config_defaults_when_section_absent(fresh_config_env):
+    """data/config.yml 无 retention 段 → 默认关闭/7 天（旧配置直接兼容）"""
+    cfg = fresh_config_env.Cfg()
+    assert cfg.retention.enabled is False and cfg.retention.retain_days == 7
+
+
+def test_retention_config_env_override(fresh_config_env):
+    import os
+    os.environ['AVRADAR_RETENTION__ENABLED'] = 'true'
+    os.environ['AVRADAR_RETENTION__RETAIN_DAYS'] = '14'
+    fresh_config_env.Cfg.confz_instance = None
+    cfg = fresh_config_env.Cfg()
+    assert cfg.retention.enabled is True and cfg.retention.retain_days == 14
+
+
+def test_save_retention_config_preserves_other_keys(tmp_path):
+    from avradar.api.scheduler import save_retention_config_to_file
+    import yaml
+    import os
+    f = tmp_path / 'config.yml'
+    f.write_text('scanner:\n  input_directory: /keep/me\nscheduler:\n  enabled: true\n',
+                 encoding='utf-8')
+    old = os.environ.get('AVRADAR_CONFIG')
+    os.environ['AVRADAR_CONFIG'] = str(f)
+    try:
+        save_retention_config_to_file(enabled=True, retain_days=30)
+        data = yaml.safe_load(f.read_text(encoding='utf-8'))
+        assert data['retention'] == {'enabled': True, 'retain_days': 30}
+        assert data['scanner']['input_directory'] == '/keep/me'
+        assert data['scheduler']['enabled'] is True
+    finally:
+        if old is None:
+            os.environ.pop('AVRADAR_CONFIG', None)
+        else:
+            os.environ['AVRADAR_CONFIG'] = old

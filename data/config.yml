@@ -58,6 +58,9 @@ scheduler:
   enabled: true
   interval_minutes: 30
   retry_failed: true
+retention:
+  enabled: false
+  retain_days: 7
 summarizer:
   censor_options_representation: []
   cover:

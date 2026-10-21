@@ -50,6 +50,11 @@ class SchedulerConfig(BaseConfig):
     interval_minutes: int = 30
     retry_failed: bool = True
 
+class RetentionConfig(BaseConfig):
+    """定期清理（反向保留）配置"""
+    enabled: bool = False
+    retain_days: PositiveInt = 7
+
 class Network(BaseConfig):
     proxy_server: Url | None
     retry: NonNegativeInt = 3
@@ -260,6 +265,7 @@ class Cfg(BaseConfig):
     other: Other
     webui: WebUIConfig = WebUIConfig()
     scheduler: SchedulerConfig = SchedulerConfig()
+    retention: RetentionConfig = RetentionConfig()
     crawler_cookies: Dict[CrawlerID, CrawlerCookies] = {}
     CONFIG_SOURCES=get_config_source()
 
