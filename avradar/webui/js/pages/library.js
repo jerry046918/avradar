@@ -4,7 +4,8 @@
 //   [影片记录] 工具条（状态筛选 tab + 搜索框，300ms 防抖）→ 批量操作条（勾选
 //   success 记录后出现）→ 记录卡片列表 → 分页器
 //   [任务历史] 工具条（说明 + 清空按钮）→ 执行日志行列表（行点击展开详情）→ 分页器
-//   [删除日志] 工具条（搜索框 + 累计释放 + 清空按钮）→ 删除台账行列表 → 分页器
+//   [删除日志] 工具条（搜索框 + 累计释放 + 清空按钮）→ 删除台账行列表（行点击
+//   展开路径明细与警告全文）→ 分页器
 // 数据：记录 = /scheduler/records（status/page/page_size/search；响应自带
 //   pagination 与 statistics，筛选 tab 计数即取自后者）；封面探测/回收统一走
 //   ui/cover.js（.jpg→.png→.webp，blob 按渲染代数键控）。
@@ -104,14 +105,15 @@ let delDirty = false;           // 已加载但有新数据，下次切入重载
 let delPage = 1;
 let delTotal = 0;
 let delTotalPages = 1;
-let delLogs = [];               // 当前页台账条目（未用展开态，预留局部重渲）
+let delLogs = [];               // 当前页台账条目（行展开局部重渲用）
+let delExpanded = null;         // 当前展开行的台账 id（重载作废）
 let delGen = 0;                 // 台账列表渲染代数：过期响应不落 DOM
 let delSearchText = '';         // 台账搜索词（与记录 tab 搜索相互独立）
 let delSearchTimer = null;      // 台账搜索防抖句柄
 let delBusy = false;            // 清空台账防重入
 
-// ---- 定期清理信息（配置级，跨 mount 缓存；失败按功能关闭渲染） ----
-let retentionInfo = null;       // {enabled, retain_days} | null（未取到）
+// ---- 定期清理信息（mount 时重取一次：设置页启用后切回本页即见提示；失败按功能关闭渲染） ----
+let retentionInfo = null;       // {enabled, retain_days} | null（未取到/取失败）
 let expiryHints = new Map();    // key -> 到期提示 span（收藏切换局部刷新用）
 
 export function mount(container) {
@@ -147,7 +149,10 @@ export function mount(container) {
     delTotal = 0;
     delTotalPages = 1;
     delSearchText = '';
+    delExpanded = null;
     delGen++;
+    retentionInfo = null;       // 设置页可能刚启用/关闭清理：每次挂页重取，提示即时生效
+    expiryHints = new Map();
     container.replaceChildren(buildSkeleton());
     refresh();
     // 订阅即回放现值；任务转终态自动刷新当前 tab（重试发起的刮削完成即见结果）
@@ -296,7 +301,7 @@ async function refresh() {
     renderStatusTabs();
     // 封面文件名模板取自配置（进程内缓存，仅首次产生一次请求；永不 reject）
     const pattern = await coverPattern();
-    // 清理配置同理进程内缓存一次（到期提示用；失败按功能关闭渲染）
+    // 清理配置：mount 时已重置缓存，本次挂页首刷会重新拉取（含启用态切换）
     await ensureRetentionInfo();
     if (!ui || gen !== recordsGen) return;
     renderRecords(records, cgen, pattern);
@@ -305,7 +310,7 @@ async function refresh() {
     renderSummary();
 }
 
-/** 取定期清理配置（进程内缓存；失败返回 null 下次重试） */
+/** 取定期清理配置（mount 重置缓存后本挂页内只取一次；失败返回 null 下次重试） */
 async function ensureRetentionInfo() {
     if (retentionInfo) return retentionInfo;
     try {
@@ -1038,6 +1043,7 @@ async function refreshDeletions() {
     delLoaded = true;
     delDirty = false;
     delLogs = data?.logs || [];
+    delExpanded = null;          // 行随重载重建，展开态作废
     const pg = data?.pagination || {};
     delTotal = pg.total || 0;
     delTotalPages = Math.max(1, pg.total_pages || 1);
@@ -1063,13 +1069,38 @@ function renderDelLogs(logs) {
     ui.delListBox.replaceChildren(...logs.map(delRow));
 }
 
-/** 单条删除记录行：触发徽章 + 番号 + 删除时间 + 文件数/释放大小 + 警告徽章 */
+/**
+ * 单条删除记录行：触发徽章 + 番号 + 删除时间 + 文件数/释放大小 + 警告徽章；
+ * 整行可点击展开明细面板（路径与警告全文——数据已在条目内，无需二次请求）
+ */
 function delRow(entry) {
+    const id = String(entry.id ?? '');
+    const expanded = delExpanded === id;
     const trigger = entry.trigger === 'cleanup'
         ? { cls: 'accent', text: '自动清理' }
         : { cls: 'skip', text: '手动' };
     const key = entry.dvdid || entry.cid || '未知番号';
-    return el('div', { className: 'lib-hist-item' },
+    const detail = el('div', { className: 'lib-hist-detail', hidden: expanded ? null : '' },
+        expanded ? el('div', { className: 'lib-hist-detail-inner' },
+            ...delDetailContent(entry)) : null);
+    return el('div', {
+        className: `lib-hist-item${expanded ? ' expanded' : ''}`,
+        role: 'button',
+        tabindex: '0',
+        'aria-expanded': String(expanded),
+        // 明细面板是行的子节点：在其中点击/选中文本不得触发行折叠（与任务历史行一致）
+        onClick: e => {
+            if (e.target.closest('.lib-hist-detail')) return;
+            toggleDelRow(id);
+        },
+        onKeydown: e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();   // 空格不触发页面滚动
+                if (e.target.closest('.lib-hist-detail')) return;
+                toggleDelRow(id);
+            }
+        },
+    },
         el('div', { className: 'lib-hist-row' },
             el('span', { className: `badge ${trigger.cls}` }, trigger.text),
             el('span', { className: 'lib-num' }, key),
@@ -1079,7 +1110,38 @@ function delRow(entry) {
                 el('span', { className: 'ok-num' }, fmtBytes(entry.freed_bytes || 0))),
             entry.warnings?.length
                 ? el('span', { className: 'badge fail' }, `警告 ${entry.warnings.length}`)
-                : null));
+                : null,
+            el('span', { className: 'lib-hist-caret' }, expanded ? '▾' : '▸')),
+        detail);
+}
+
+/** 行展开/收起：整表局部重渲（台账数据在条目内，无网络开销） */
+function toggleDelRow(id) {
+    if (!ui) return;
+    delExpanded = delExpanded === id ? null : id;
+    renderDelLogs(delLogs);
+}
+
+/** 展开面板内容：输出目录 + 删除文件路径清单 + 警告全文（审计追溯） */
+function delDetailContent(entry) {
+    const drow = (label, ...values) => el('div', { className: 'lib-hist-drow' },
+        el('span', { className: 'lib-hist-dlabel' }, label), ...values);
+    const files = entry.files || [];
+    return [
+        el('div', { className: 'lib-hist-drows' },
+            drow('输出目录', entry.output_dir ? el('code', {}, entry.output_dir) : '—'),
+            drow('删除文件', `${files.length} 个`),
+            drow('释放大小', fmtBytes(entry.freed_bytes || 0))),
+        files.length
+            ? el('div', { className: 'lib-hist-details' },
+                files.map(f => el('div', { className: 'lib-hist-ditem' },
+                    el('code', {}, f))))
+            : el('div', { className: 'lib-hist-details-empty' }, '（无文件路径记录）'),
+        entry.warnings?.length
+            ? el('div', { className: 'lib-error' },
+                ...entry.warnings.map(w => el('div', {}, w)))
+            : null,
+    ];
 }
 
 /** 台账分页器（与任务历史同形态，独立页码） */
