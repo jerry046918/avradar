@@ -648,6 +648,31 @@
     margin-left: auto;
 }
 
+/* ---- 收藏星标（卡片头部） ---- */
+.lib-star {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: var(--fs-lg);
+    line-height: 1;
+    padding: 2px 4px;
+    color: var(--text-muted);
+    transition: color 0.15s ease, transform 0.1s ease;
+}
+
+.lib-star:hover {
+    transform: scale(1.2);
+}
+
+.lib-star.fav {
+    color: var(--warning);
+}
+
+.lib-star:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
 .lib-hist-list {
     display: flex;
     flex-direction: column;

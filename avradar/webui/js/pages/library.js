@@ -40,12 +40,13 @@ const PAGE_TABS = [
     { id: 'history', label: '任务历史' },
     { id: 'deletions', label: '删除日志' },
 ];
-// 状态筛选（all 与后端 /scheduler/records 的 status 参数一一对应）
+// 状态筛选（all/success/failed/pending 对应后端 status 参数；favorite 走专用参数）
 const STATUS_TABS = [
     { id: 'all', label: '全部' },
     { id: 'success', label: '成功' },
     { id: 'failed', label: '失败' },
     { id: 'pending', label: '待处理' },
+    { id: 'favorite', label: '已收藏' },
 ];
 // 执行日志状态 → 徽章（TaskExecutionLog.status：running/success/failed/partial）
 const LOG_STATUS = {
@@ -260,7 +261,11 @@ async function refresh() {
     ui.listBox.replaceChildren(el('div', { className: 'empty-state' }, '加载记录…'));
     let data;
     try {
-        data = await api.scheduler.records(statusFilter, page, PAGE_SIZE, searchText || null);
+        // favorite 伪筛选：status=all + favorite=true（与状态筛选单变量互斥）
+        const isFav = statusFilter === 'favorite';
+        data = await api.scheduler.records(
+            isFav ? 'all' : statusFilter, page, PAGE_SIZE, searchText || null,
+            isFav ? true : null);
     } catch (e) {
         if (!ui || gen !== recordsGen) return;
         ui.listBox.replaceChildren(
@@ -364,6 +369,14 @@ function recordCard(r, cgen, pattern) {
         onClick: e => e.stopPropagation(),
     });
 
+    // 收藏星标：任意状态可点（failed 记录收藏后将来重试成功即受保护）
+    const favBtn = el('button', {
+        className: `lib-star${r.favorite ? ' fav' : ''}`,
+        title: r.favorite ? '取消收藏（将恢复到期清理）' : '收藏（永久保留）',
+        'aria-pressed': String(!!r.favorite),
+        onClick: e => toggleFavorite(r, e.currentTarget),
+    }, r.favorite ? '★' : '☆');
+
     // 封面：探测失败/无 output_dir 时保留番号占位块
     const cover = el('div', { className: 'lib-cover' },
         el('span', { className: 'lib-cover-ph' }, num));
@@ -391,6 +404,7 @@ function recordCard(r, cgen, pattern) {
             el('div', { className: 'lib-head' },
                 el('span', { className: 'lib-num' }, num),
                 el('span', { className: `badge ${badgeClass}` }, badgeText),
+                favBtn,
                 isFailed && key && inputPath
                     ? el('button', {
                         className: 'btn lib-retry',
@@ -473,6 +487,12 @@ function renderBatchBar() {
             el('button', { className: 'btn ghost', onClick: selectPageAll }, '全选当页'),
             el('button', { className: 'btn ghost', onClick: clearSelection }, '清空选择')),
         el('div', { className: 'lib-batch-actions' },
+            el('button', {
+                className: 'btn', onClick: () => batchFavorite(true), disabled: busy ? '' : null,
+            }, '收藏所选'),
+            el('button', {
+                className: 'btn', onClick: () => batchFavorite(false), disabled: busy ? '' : null,
+            }, '取消收藏'),
             el('button', {
                 className: 'btn danger',
                 onClick: confirmDeleteFiles,
@@ -737,6 +757,67 @@ async function doClearLogs() {
     } finally {
         if (ui && mg === mountGen) clearBusy = false;
     }
+}
+
+// ==================== 收藏（反向保留豁免） ====================
+
+/**
+ * 切换单卡收藏：局部更新按钮态（免整页重渲，封面 blob 不重新探测），
+ * 同步页内记录对象与筛选 tab 计数；到期提示随之显隐（Task 10 接入）
+ */
+async function toggleFavorite(r, btn) {
+    const key = r.dvdid || r.cid;
+    if (!key || !ui) return;
+    const next = !r.favorite;
+    const mg = mountGen;             // I2：跨实例守卫
+    btn.disabled = true;
+    try {
+        await api.scheduler.favorite(key, next);
+        if (!ui || mg !== mountGen) return;
+        r.favorite = next;                       // 页内记录对象同步，翻页前保持一致
+        btn.textContent = next ? '★' : '☆';
+        btn.classList.toggle('fav', next);
+        btn.setAttribute('aria-pressed', String(next));
+        btn.title = next ? '取消收藏（将恢复到期清理）' : '收藏（永久保留）';
+        syncExpiryHint(r);
+        if (stats && Number.isFinite(stats.favorite)) {
+            stats.favorite = Math.max(0, (stats.favorite || 0) + (next ? 1 : -1));
+            renderStatusTabs();
+        }
+    } catch (e) {
+        if (!ui || mg !== mountGen) return;
+        toast('收藏操作失败：' + api.errText(e), 'error');
+    } finally {
+        if (btn.isConnected) btn.disabled = false;
+    }
+}
+
+/** 到期提示局部刷新（Task 10 实现真逻辑，先保持调用点稳定） */
+function syncExpiryHint() { /* Task 10 填充 */ }
+
+/** 批量收藏/取消收藏（任意状态可选；聚合成功/失败 toast 后刷新） */
+async function batchFavorite(fav) {
+    if (busy || !selected.size) return;
+    const mg = mountGen;             // I2：跨实例守卫
+    busy = true;
+    renderBatchBar();
+    const keys = [...selected];
+    let ok = 0;
+    let fail = 0;
+    for (const key of keys) {
+        try {
+            await api.scheduler.favorite(key, fav);
+            ok += 1;
+        } catch {
+            fail += 1;
+        }
+        // 页面已换实例：中止剩余操作与收尾（新实例状态不受僵尸循环干扰）
+        if (!ui || mg !== mountGen) return;
+    }
+    toast(fail ? `收藏操作完成：成功 ${ok}，失败 ${fail}` : `已${fav ? '收藏' : '取消收藏'} ${ok} 条记录`,
+        fail ? 'warning' : 'success');
+    busy = false;
+    refresh();
 }
 
 // ==================== 单卡操作：失败重试 ====================
