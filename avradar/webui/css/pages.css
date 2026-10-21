@@ -640,6 +640,14 @@
     color: var(--text-muted);
 }
 
+/* ---- 删除日志 tab：台账行列表（复用 .lib-hist-list/.lib-hist-item 布局） ---- */
+.lib-del-summary {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+    align-self: center;
+    margin-left: auto;
+}
+
 .lib-hist-list {
     display: flex;
     flex-direction: column;

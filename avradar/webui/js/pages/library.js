@@ -1,9 +1,10 @@
-// 影片库页：页内双 tab —— 影片记录（主）+ 任务历史（次）
-// 结构：页内 tab → 两个互斥视图容器（.lib-view，切 tab 只显隐 + 懒加载，各自
+// 影片库页：页内三 tab —— 影片记录（主）+ 任务历史（次）+ 删除日志（审计）
+// 结构：页内 tab → 三个互斥视图容器（.lib-view，切 tab 只显隐 + 懒加载，各自
 //   页码/筛选/展开态在模块状态里互不干扰）：
 //   [影片记录] 工具条（状态筛选 tab + 搜索框，300ms 防抖）→ 批量操作条（勾选
 //   success 记录后出现）→ 记录卡片列表 → 分页器
 //   [任务历史] 工具条（说明 + 清空按钮）→ 执行日志行列表（行点击展开详情）→ 分页器
+//   [删除日志] 工具条（搜索框 + 累计释放 + 清空按钮）→ 删除台账行列表 → 分页器
 // 数据：记录 = /scheduler/records（status/page/page_size/search；响应自带
 //   pagination 与 statistics，筛选 tab 计数即取自后者）；封面探测/回收统一走
 //   ui/cover.js（.jpg→.png→.webp，blob 按渲染代数键控）。
@@ -33,10 +34,11 @@ const HIST_PAGE_SIZE = 12;          // 任务历史每页条数
 const SEARCH_DEBOUNCE_MS = 300;     // 搜索防抖
 const TERMINAL = ['completed', 'error', 'stopped'];
 
-// 页内 tab：影片记录（主）+ 任务历史（次，Task 9）
+// 页内 tab：影片记录（主）+ 任务历史（次）+ 删除日志（审计）
 const PAGE_TABS = [
     { id: 'records', label: '影片记录' },
     { id: 'history', label: '任务历史' },
+    { id: 'deletions', label: '删除日志' },
 ];
 // 状态筛选（all 与后端 /scheduler/records 的 status 参数一一对应）
 const STATUS_TABS = [
@@ -51,6 +53,12 @@ const LOG_STATUS = {
     failed: { cls: 'fail', text: '失败' },
     partial: { cls: 'pending', text: '部分成功' },
     running: { cls: 'running', text: '进行中' },
+};
+// 执行日志触发方式 → 徽章（trigger_type：scheduled/manual/cleanup）
+const TRIGGER_BADGES = {
+    manual: { cls: 'accent', text: '手动' },
+    scheduled: { cls: 'skip', text: '定时' },
+    cleanup: { cls: 'ok', text: '清理' },
 };
 // details 明细条目状态文案（未知状态回退原值展示）
 const DETAIL_STATUS = { success: '成功', failed: '失败', skipped: '跳过', pending: '待处理' };
@@ -89,6 +97,18 @@ let histGen = 0;                // 历史列表渲染代数：过期响应不落
 let expandedDetailEl = null;    // 展开行的详情容器引用（重渲时重建）
 let clearBusy = false;          // 清空日志防重入
 
+// ---- 删除日志 tab 独立状态（照任务历史 tab 模式） ----
+let delLoaded = false;          // 是否已加载过（切 tab 懒加载 + 脏重载判定）
+let delDirty = false;           // 已加载但有新数据，下次切入重载
+let delPage = 1;
+let delTotal = 0;
+let delTotalPages = 1;
+let delLogs = [];               // 当前页台账条目（未用展开态，预留局部重渲）
+let delGen = 0;                 // 台账列表渲染代数：过期响应不落 DOM
+let delSearchText = '';         // 台账搜索词（与记录 tab 搜索相互独立）
+let delSearchTimer = null;      // 台账搜索防抖句柄
+let delBusy = false;            // 清空台账防重入
+
 export function mount(container) {
     mountGen++;                 // 新实例上线：旧实例的在途异步操作全部作废
     activePageTab = 'records';
@@ -116,6 +136,13 @@ export function mount(container) {
     histGen++;
     expandedDetailEl = null;
     clearBusy = false;
+    delLoaded = false;
+    delDirty = false;
+    delPage = 1;
+    delTotal = 0;
+    delTotalPages = 1;
+    delSearchText = '';
+    delGen++;
     container.replaceChildren(buildSkeleton());
     refresh();
     // 订阅即回放现值；任务转终态自动刷新当前 tab（重试发起的刮削完成即见结果）
@@ -128,9 +155,12 @@ export function unmount() {
     unsubProgress = null;
     clearTimeout(searchTimer);
     searchTimer = null;
+    clearTimeout(delSearchTimer);
+    delSearchTimer = null;
     revokeCovers();       // 封面 blob 全回收 + 在途请求作废
     recordsGen++;         // 在途记录请求作废
     histGen++;            // 在途任务历史请求作废
+    delGen++;             // 在途删除日志请求作废
     expandedDetailEl = null;
     closeModal();         // 页面协议：modal-root 在 #main 外，切页必须清
     ui = null;
@@ -174,7 +204,22 @@ function buildSkeleton() {
         ui.histListBox,
         ui.histPager);
 
-    return el('div', { className: 'lib' }, ui.tabBar, ui.recordsView, ui.historyView);
+    // 4. 视图 C：删除日志（搜索 + 累计释放 + 清空按钮 + 行列表 + 分页器；初始隐藏）
+    ui.delSearchInput = el('input', {
+        type: 'search', className: 'lib-search', placeholder: '搜索番号',
+        oninput: onDelSearchInput,
+    });
+    ui.delSummary = el('span', { className: 'lib-del-summary' }, '');
+    ui.delClearBtn = el('button', { className: 'btn danger', onClick: confirmClearDeletions }, '清空台账');
+    ui.delListBox = el('div', { className: 'lib-hist-list' },
+        el('div', { className: 'empty-state' }, '加载删除日志…'));
+    ui.delPager = el('div', { className: 'lib-pager' });
+    ui.deletionsView = el('div', { className: 'lib-view', hidden: true },
+        el('div', { className: 'lib-toolbar' }, ui.delSearchInput, ui.delSummary, ui.delClearBtn),
+        ui.delListBox,
+        ui.delPager);
+
+    return el('div', { className: 'lib' }, ui.tabBar, ui.recordsView, ui.historyView, ui.deletionsView);
 }
 
 /** 页内 tab 按钮（active 态随 activePageTab 重渲） */
@@ -186,7 +231,7 @@ function renderPageTabs() {
 }
 
 /**
- * 切页内 tab：只切换两个视图容器的显隐，各自 DOM/状态原样保留；
+ * 切页内 tab：只切换各视图容器的显隐，各自 DOM/状态原样保留；
  * 目标 tab 首次切入懒加载，期间被置脏（任务转终态）则重载
  */
 function switchTab(id) {
@@ -194,12 +239,13 @@ function switchTab(id) {
     activePageTab = id;
     renderPageTabs();
     if (!ui) return;
-    const showHistory = id === 'history';
-    ui.recordsView.hidden = showHistory;
-    ui.historyView.hidden = !showHistory;
-    if (showHistory) {
-        if (!histLoaded || histDirty) refreshHistory();
-    } else if (recordsDirty) {
+    for (const t of PAGE_TABS) {
+        const view = { records: ui.recordsView, history: ui.historyView, deletions: ui.deletionsView }[t.id];
+        if (view) view.hidden = t.id !== activePageTab;
+    }
+    if (activePageTab === 'history' && (!histLoaded || histDirty)) refreshHistory();
+    if (activePageTab === 'deletions' && (!delLoaded || delDirty)) refreshDeletions();
+    if (activePageTab === 'records' && recordsDirty) {
         recordsDirty = false;
         refresh();
     }
@@ -521,7 +567,7 @@ function logRow(log) {
     const id = String(log.id ?? '');
     const expanded = histExpanded === id;
     const st = LOG_STATUS[log.status] || { cls: 'skip', text: log.status || '未知' };
-    const manual = log.trigger_type === 'manual';
+    const trig = TRIGGER_BADGES[log.trigger_type] || { cls: 'skip', text: log.trigger_type || '未知' };
     const dur = fmtDuration(log.start_time, log.end_time);
     const detail = el('div', { className: 'lib-hist-detail', hidden: expanded ? null : '' },
         expanded ? el('div', { className: 'lib-hist-detail-inner' }, '加载详情…') : null);
@@ -545,7 +591,7 @@ function logRow(log) {
         },
     },
         el('div', { className: 'lib-hist-row' },
-            el('span', { className: `badge ${manual ? 'accent' : 'skip'}` }, manual ? '手动' : '定时'),
+            el('span', { className: `badge ${trig.cls}` }, trig.text),
             el('span', { className: 'lib-hist-id' }, `#${id || '—'}`),
             el('span', { className: 'lib-hist-time' },
                 `${fmtLogTime(log.start_time)} → ${log.end_time ? fmtLogTime(log.end_time) : '进行中'}`,
@@ -593,14 +639,14 @@ async function loadHistDetail(id) {
 /** 详情面板内容：起止/耗时/五计数 + error_message + details 逐条明细 */
 function histDetailContent(log) {
     const st = LOG_STATUS[log.status] || { cls: 'skip', text: log.status || '未知' };
-    const manual = log.trigger_type === 'manual';
+    const trig = TRIGGER_BADGES[log.trigger_type] || { cls: 'skip', text: log.trigger_type || '未知' };
     const dur = fmtDuration(log.start_time, log.end_time);
     const details = Array.isArray(log.details) ? log.details : [];
     const drow = (label, ...values) => el('div', { className: 'lib-hist-drow' },
         el('span', { className: 'lib-hist-dlabel' }, label), ...values);
     return [
         el('div', { className: 'lib-hist-drows' },
-            drow('触发方式', manual ? '手动触发' : '定时触发'),
+            drow('触发方式', `${trig.text}触发`),
             drow('状态', el('span', { className: `badge ${st.cls}` }, st.text)),
             drow('开始时间', fmtLogTime(log.start_time)),
             drow('结束时间', log.end_time ? fmtLogTime(log.end_time) : '进行中'),
@@ -816,6 +862,140 @@ async function removeRecords() {
     refresh();
 }
 
+// ==================== 删除日志 tab ====================
+
+/** 加载删除台账（delGen 键控：过期响应/切页后的回包不落 DOM） */
+async function refreshDeletions() {
+    if (!ui) return;
+    const gen = ++delGen;
+    ui.delListBox.replaceChildren(el('div', { className: 'empty-state' }, '加载删除日志…'));
+    let data;
+    try {
+        data = await api.scheduler.deletions(delPage, HIST_PAGE_SIZE, delSearchText || null);
+    } catch (e) {
+        if (!ui || gen !== delGen) return;
+        ui.delListBox.replaceChildren(el('div', { className: 'empty-state' },
+            '删除日志加载失败：' + api.errText(e)));
+        return;
+    }
+    if (!ui || gen !== delGen) return;
+    delLoaded = true;
+    delDirty = false;
+    delLogs = data?.logs || [];
+    const pg = data?.pagination || {};
+    delTotal = pg.total || 0;
+    delTotalPages = Math.max(1, pg.total_pages || 1);
+    // 后端台账条数上限裁剪可能使当前页越界（含清空后 total=0），回拉重取
+    if (delPage > delTotalPages) {
+        delPage = delTotalPages;
+        refreshDeletions();
+        return;
+    }
+    const freed = data?.statistics?.total_freed_bytes || 0;
+    ui.delSummary.replaceChildren(`累计释放 ${fmtBytes(freed)}`);
+    renderDelLogs(delLogs);
+    renderDelPager();
+}
+
+function renderDelLogs(logs) {
+    if (!ui) return;
+    if (!logs.length) {
+        ui.delListBox.replaceChildren(el('div', { className: 'empty-state' },
+            delSearchText ? `没有匹配「${delSearchText}」的删除记录` : '暂无删除记录'));
+        return;
+    }
+    ui.delListBox.replaceChildren(...logs.map(delRow));
+}
+
+/** 单条删除记录行：触发徽章 + 番号 + 删除时间 + 文件数/释放大小 + 警告徽章 */
+function delRow(entry) {
+    const trigger = entry.trigger === 'cleanup'
+        ? { cls: 'accent', text: '自动清理' }
+        : { cls: 'skip', text: '手动' };
+    const key = entry.dvdid || entry.cid || '未知番号';
+    return el('div', { className: 'lib-hist-item' },
+        el('div', { className: 'lib-hist-row' },
+            el('span', { className: `badge ${trigger.cls}` }, trigger.text),
+            el('span', { className: 'lib-num' }, key),
+            el('span', { className: 'lib-hist-time' }, fmt.datetime(entry.deleted_at)),
+            el('span', { className: 'lib-hist-counts' },
+                el('span', {}, `文件 ${entry.files?.length || 0} 个`),
+                el('span', { className: 'ok-num' }, fmtBytes(entry.freed_bytes || 0))),
+            entry.warnings?.length
+                ? el('span', { className: 'badge fail' }, `警告 ${entry.warnings.length}`)
+                : null));
+}
+
+/** 台账分页器（与任务历史同形态，独立页码） */
+function renderDelPager() {
+    if (!ui) return;
+    ui.delPager.replaceChildren(
+        el('button', {
+            className: 'btn',
+            disabled: delPage <= 1 ? '' : null,
+            onClick: () => goDelPage(delPage - 1),
+        }, '上一页'),
+        el('span', { className: 'lib-pager-info' },
+            delTotal ? `第 ${delPage} / ${delTotalPages} 页 · 共 ${delTotal} 条` : '共 0 条'),
+        el('button', {
+            className: 'btn',
+            disabled: delPage >= delTotalPages ? '' : null,
+            onClick: () => goDelPage(delPage + 1),
+        }, '下一页'));
+}
+
+function goDelPage(p) {
+    const target = Math.min(Math.max(1, p), delTotalPages);
+    if (target === delPage) return;
+    delPage = target;
+    refreshDeletions();
+}
+
+function onDelSearchInput(e) {
+    clearTimeout(delSearchTimer);
+    const value = e.target.value;
+    delSearchTimer = setTimeout(() => {
+        const text = value.trim();
+        if (text === delSearchText) return;
+        delSearchText = text;
+        delPage = 1;
+        refreshDeletions();
+    }, SEARCH_DEBOUNCE_MS);
+}
+
+/** 清空全部删除台账：确认模态（不可撤销，仅清审计记录不动文件） */
+function confirmClearDeletions() {
+    if (!ui || delBusy) return;
+    openModal({
+        title: '清空删除台账',
+        body: el('div', {},
+            el('p', {}, '将删除全部删除审计记录，此操作不可撤销。'),
+            el('p', { className: 'lib-batch-note' }, '影片文件不受影响；仅清空追溯记录。')),
+        actions: [
+            { label: '取消' },
+            { label: '清空', className: 'danger', onClick: () => { doClearDeletions(); } },
+        ],
+    });
+}
+
+async function doClearDeletions() {
+    if (!ui || delBusy) return;
+    const mg = mountGen;             // I2：跨实例守卫
+    delBusy = true;
+    try {
+        await api.scheduler.deletionsClear();
+        if (!ui || mg !== mountGen) return;
+        toast('已清空删除台账', 'success');
+        delPage = 1;
+        refreshDeletions();
+    } catch (e) {
+        if (!ui || mg !== mountGen) return;
+        toast('清空失败：' + api.errText(e), 'error');
+    } finally {
+        if (ui && mg === mountGen) delBusy = false;
+    }
+}
+
 // ==================== 任务终态自动刷新 ====================
 
 function onProgress(p) {
@@ -824,14 +1004,18 @@ function onProgress(p) {
     if (lastTaskStatus === 'running' && TERMINAL.includes(status)) {
         busy = false;        // C1 兜底：终态强制清 busy，任何路径遗漏都不会卡死按钮
         renderBatchBar();
-        // 任务转终态：当前 tab 立即刷新；另一已加载 tab 置脏，切回时重载（各自页码保留）
+        // 任务转终态：当前 tab 立即刷新；其余已加载 tab 置脏，切回时重载（各自页码保留）
         if (activePageTab === 'history') {
             refreshHistory();
+            recordsDirty = true;
+        } else if (activePageTab === 'deletions') {
+            refreshDeletions();
             recordsDirty = true;
         } else {
             refresh();
             if (histLoaded) histDirty = true;
         }
+        if (delLoaded) delDirty = true;
     }
     lastTaskStatus = status;
 }
@@ -866,4 +1050,12 @@ function fmtDuration(start, end) {
     const m = Math.floor(sec / 60);
     if (m < 60) return `${m} 分 ${Math.floor(sec % 60)} 秒`;   // floor：round 会出现"60 秒"
     return `${Math.floor(m / 60)} 时 ${m % 60} 分`;
+}
+
+/** 字节数 → 可读大小（<1MB 保留整数 KB；否则一位小数 MB / 两位小数 GB） */
+function fmtBytes(n) {
+    const v = Number(n) || 0;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(0)} KB`;
+    if (v < 1024 ** 3) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+    return `${(v / 1024 ** 3).toFixed(2)} GB`;
 }

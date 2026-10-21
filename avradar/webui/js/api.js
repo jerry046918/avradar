@@ -228,10 +228,11 @@ export const api = {
         configure: (config) => request('POST', '/scheduler/configure', config),
         /** POST /scheduler/trigger 立即触发一轮定时扫描 */
         trigger: () => request('POST', '/scheduler/trigger'),
-        /** GET /scheduler/records?status=&page=&page_size=&search= 分页记录列表 */
-        records: (status = 'all', page = 1, pageSize = 50, search = null) => {
+        /** GET /scheduler/records?status=&page=&page_size=&search=&favorite= 分页记录列表 */
+        records: (status = 'all', page = 1, pageSize = 50, search = null, favorite = null) => {
             let url = `/scheduler/records?status=${status}&page=${page}&page_size=${pageSize}`;
             if (search) url += `&search=${encodeURIComponent(search)}`;
+            if (favorite !== null) url += `&favorite=${favorite}`;
             return request('GET', url);
         },
         /** GET /scheduler/statistics 记录统计（total/success/failed/pending） */
@@ -257,5 +258,23 @@ export const api = {
         batchDeleteFiles: (keys) => request('POST', '/scheduler/batch-delete-files', { keys }),
         /** POST /scheduler/backfill-output-dir 为成功记录补全输出目录 */
         backfillOutputDir: () => request('POST', '/scheduler/backfill-output-dir'),
+        /** POST /scheduler/record/favorite 切换收藏（body: {key, favorite}） */
+        favorite: (key, favorite) => request('POST', '/scheduler/record/favorite', { key, favorite }),
+        /** GET /scheduler/retention 清理配置与状态（expired_count 等） */
+        retentionStatus: () => request('GET', '/scheduler/retention'),
+        /** GET /scheduler/retention/preview 到期预览（items 含 remaining_days/size_bytes） */
+        retentionPreview: () => request('GET', '/scheduler/retention/preview'),
+        /** POST /scheduler/retention/configure 更新清理配置并即时起停线程 */
+        retentionConfigure: (cfg) => request('POST', '/scheduler/retention/configure', cfg),
+        /** POST /scheduler/retention/run 手动立即清理一轮，直出报告 */
+        retentionRun: () => request('POST', '/scheduler/retention/run'),
+        /** GET /scheduler/deletions 删除台账分页（含 statistics 累计释放） */
+        deletions: (page = 1, pageSize = 20, search = null) => {
+            let url = `/scheduler/deletions?page=${page}&page_size=${pageSize}`;
+            if (search) url += `&search=${encodeURIComponent(search)}`;
+            return request('GET', url);
+        },
+        /** POST /scheduler/deletions/clear 清空删除台账 */
+        deletionsClear: () => request('POST', '/scheduler/deletions/clear'),
     },
 };
