@@ -99,3 +99,37 @@ def test_statistics_favorite_and_total_size(tmp_path):
     stats = h.get_statistics()
     assert stats['favorite'] == 1
     assert stats['total_size'] == 1000      # 只累计 success 记录
+
+
+# ---------- 删除台账 ----------
+
+def _ledger(tmp_path):
+    from avradar.scheduler.deletion_log import DeletionLogManager
+    return DeletionLogManager(log_file=str(tmp_path / 'deletion_log.json'), max_entries=5)
+
+
+def test_ledger_roundtrip_and_search(tmp_path):
+    m = _ledger(tmp_path)
+    e = m.add_entry('X-1', None, 'cleanup', ['/a.mp4'], '/o/X-1', 123, ['w1'])
+    assert e.id and e.freed_bytes == 123
+    m.add_entry('X-2', 'cid-9', 'manual', ['/b.mp4'], '/o/X-2', 456, [])
+    m2 = _ledger(tmp_path)      # 重新加载
+    data = m2.get_logs(search='x-2')
+    assert data['pagination']['total'] == 1
+    assert data['logs'][0]['dvdid'] == 'X-2' and data['logs'][0]['trigger'] == 'manual'
+    assert m2.get_statistics() == {'total_entries': 2, 'total_freed_bytes': 579}
+
+
+def test_ledger_ids_unique_within_same_second(tmp_path):
+    m = _ledger(tmp_path)
+    ids = {m.add_entry(f'X-{i}', None, 'manual', [], '', 0, []).id for i in range(3)}
+    assert len(ids) == 3
+
+
+def test_ledger_cap_rolls_and_clear(tmp_path):
+    m = _ledger(tmp_path)
+    for i in range(8):
+        m.add_entry(f'X-{i}', None, 'cleanup', [], '', 0, [])
+    assert m.get_statistics()['total_entries'] == 5
+    m.clear_logs()
+    assert m.get_statistics()['total_entries'] == 0
