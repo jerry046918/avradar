@@ -22,6 +22,9 @@ class ScanResult:
     basename: str = ""        # 整理时生成的basename（含属性后缀，封面按它定位）
     attempt_count: int = 0
     error_message: str = ""
+    favorite: bool = False    # 收藏（反向保留豁免标记）
+    success_at: str = ''      # 最近一次成功时刻（到期计时起点；空=旧记录回退 last_attempt）
+    size_bytes: int = 0       # 输出目录树大小（成功时统计；0=未知不计入总量）
 
 
 class ScanHistory:
@@ -87,7 +90,9 @@ class ScanHistory:
                 self.records[key].status = 'success'
                 # 成功后清掉此前失败留下的错误文案，避免前端展示自相矛盾的状态
                 self.records[key].error_message = ''
-                self.records[key].last_attempt = datetime.now().isoformat()
+                now = datetime.now().isoformat()
+                self.records[key].last_attempt = now
+                self.records[key].success_at = now
                 self._save()
 
     def mark_failed(self, dvdid: str, error: str = ""):
@@ -102,13 +107,42 @@ class ScanHistory:
                 self._save()
 
     def update_output_dir(self, key: str, output_dir: str, basename: str = None):
-        """更新记录的输出目录与整理时的basename"""
+        """更新记录的输出目录、basename 与输出目录树大小"""
         with self._lock:
             if key in self.records:
                 self.records[key].output_dir = output_dir
                 if basename:
                     self.records[key].basename = basename
+                self.records[key].size_bytes = self._dir_size(output_dir)
                 self._save()
+
+    @staticmethod
+    def _dir_size(path: str) -> int:
+        """目录树内全部文件 st_size 之和；目录不存在/不可读返回 0"""
+        total = 0
+        if path and os.path.isdir(path):
+            for dirpath, _, filenames in os.walk(path):
+                for fn in filenames:
+                    try:
+                        total += os.path.getsize(os.path.join(dirpath, fn))
+                    except OSError:
+                        continue
+        return total
+
+    def set_favorite(self, key: str, favorite: bool) -> bool:
+        """设置收藏标记（任意状态可收藏）"""
+        with self._lock:
+            if key in self.records:
+                self.records[key].favorite = bool(favorite)
+                self._save()
+                return True
+            return False
+
+    def is_favorite(self, key: str) -> bool:
+        """锁内读取收藏状态（清理器删除前复查用）"""
+        with self._lock:
+            record = self.records.get(key)
+            return bool(record.favorite) if record else False
 
     def batch_remove_records(self, keys: List[str]):
         """批量删除记录，单次保存"""
@@ -133,12 +167,15 @@ class ScanHistory:
             self.records = {k: v for k, v in self.records.items() if v.status != 'success'}
             self._save()
 
-    def get_all(self, status_filter: str = None) -> List[ScanResult]:
-        """获取所有记录，支持按状态过滤"""
+    def get_all(self, status_filter: str = None, favorite: bool = None) -> List[ScanResult]:
+        """获取记录，支持按状态与收藏过滤"""
         with self._lock:
-            if status_filter and status_filter != 'all':
-                return [r for r in self.records.values() if r.status == status_filter]
-            return list(self.records.values())
+            records = list(self.records.values())
+        if status_filter and status_filter != 'all':
+            records = [r for r in records if r.status == status_filter]
+        if favorite is not None:
+            records = [r for r in records if r.favorite == favorite]
+        return records
 
     def get_statistics(self) -> Dict[str, int]:
         """获取统计信息"""
@@ -147,7 +184,9 @@ class ScanHistory:
                 "total": len(self.records),
                 "success": len([r for r in self.records.values() if r.status == 'success']),
                 "failed": len([r for r in self.records.values() if r.status == 'failed']),
-                "pending": len([r for r in self.records.values() if r.status == 'pending'])
+                "pending": len([r for r in self.records.values() if r.status == 'pending']),
+                "favorite": len([r for r in self.records.values() if r.favorite]),
+                "total_size": sum(r.size_bytes for r in self.records.values() if r.status == 'success')
             }
 
     def delete_record(self, key: str) -> bool:
@@ -212,3 +251,16 @@ def record_outcome(history: ScanHistory, outcome: ScanOutcome) -> str:
         history.update_output_dir(outcome.dvdid, outcome.save_dir,
                                   outcome.basename or None)
     return 'exists' if outcome.already_exists else 'success'
+
+
+def is_expired(record: ScanResult, retain_days: int, now: datetime = None) -> bool:
+    """反向保留到期判定：success 且未收藏且距成功时刻超过 retain_days 天（严格大于）"""
+    if record.status != 'success' or record.favorite:
+        return False
+    now = now or datetime.now()
+    ref = record.success_at or record.last_attempt
+    try:
+        success_time = datetime.fromisoformat(ref)
+    except (ValueError, TypeError):
+        return False
+    return (now - success_time).total_seconds() > retain_days * 86400
