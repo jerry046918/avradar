@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from avradar.scheduler.history import ScanHistory
 from avradar.scheduler.logs import ExecutionLogManager
+from avradar.scheduler.deletion_log import DeletionLogManager
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ class ScanScheduler:
         self._thread: Optional[threading.Thread] = None
         self.history = ScanHistory()
         self.execution_logs = ExecutionLogManager()
+        self.deletion_log = DeletionLogManager()
         self._scan_callback = None
         self._lock = threading.Lock()
         self._current_log_id: Optional[str] = None

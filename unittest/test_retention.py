@@ -133,3 +133,97 @@ def test_ledger_cap_rolls_and_clear(tmp_path):
     assert m.get_statistics()['total_entries'] == 5
     m.clear_logs()
     assert m.get_statistics()['total_entries'] == 0
+
+
+# ---------- 清理用例 ----------
+
+def _setup_cleanup_fixture(tmp_path):
+    """临时输入/输出目录 + 三条记录：到期未收藏 / 到期已收藏 / 未到期"""
+    from avradar.scheduler.logs import ExecutionLogManager
+    inp = tmp_path / 'input'; out = tmp_path / 'output'
+    h = _history(tmp_path)
+    now = datetime.now()
+
+    def _mk(key, out_name, days, favorite=False):
+        src = inp / f'{key}.mp4'
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b'x' * 100)
+        od = out / out_name
+        od.mkdir(parents=True, exist_ok=True)
+        (od / f'{key}.mp4').write_bytes(b'x' * 200)
+        (od / f'{key}.nfo').write_bytes(b'x' * 10)
+        h.records[key] = ScanResult(
+            dvdid=key, cid=None, files=[str(src)], status='success',
+            last_attempt=(now - timedelta(days=days)).isoformat(),
+            success_at=(now - timedelta(days=days)).isoformat(),
+            output_dir=str(od), favorite=favorite)
+        return str(src), str(od)
+
+    _mk('OLD-1', 'o1', 9)
+    _mk('FAV-1', 'o2', 9, favorite=True)
+    _mk('NEW-1', 'o3', 1)
+    h._save()
+    led = _ledger(tmp_path)
+    logs = ExecutionLogManager(log_file=str(tmp_path / 'task_logs.json'))
+    return h, led, logs
+
+
+def test_run_cleanup_once_deletes_only_expired_unfavorited(tmp_path):
+    from avradar.scheduler.retention import run_cleanup_once
+    import os as _os
+    h, led, logs = _setup_cleanup_fixture(tmp_path)
+    s_old = h.records['OLD-1'].files[0]
+    s_fav = h.records['FAV-1'].files[0]
+    s_new = h.records['NEW-1'].files[0]
+    report = run_cleanup_once(h, logs, led, retain_days=7, allowed_roots=[str(tmp_path)])
+    assert report['expired'] == 1 and report['deleted'] == 1
+    assert report['freed_bytes'] == 310          # 源 100 + 输出 200 + nfo 10
+    assert not _os.path.exists(s_old)
+    assert _os.path.exists(s_fav) and _os.path.exists(s_new)
+    assert 'OLD-1' not in h.records and 'FAV-1' in h.records and 'NEW-1' in h.records
+    # 台账与执行日志各留痕
+    entry = led.get_logs()['logs'][0]
+    assert entry['dvdid'] == 'OLD-1' and entry['trigger'] == 'cleanup'
+    log = logs.get_logs()['logs'][0]
+    assert log['trigger_type'] == 'cleanup' and log['status'] == 'success'
+    assert len(log['details']) == 1
+
+
+def test_run_cleanup_once_partial_on_warnings(tmp_path):
+    from avradar.scheduler.retention import run_cleanup_once
+    h, led, logs = _setup_cleanup_fixture(tmp_path)
+    h.set_favorite('FAV-1', False)               # 三条全部到期
+    h.records['NEW-1'].success_at = (datetime.now() - timedelta(days=9)).isoformat()
+    h.records['NEW-1'].last_attempt = h.records['NEW-1'].success_at
+    h._save()
+    report = run_cleanup_once(h, logs, led, retain_days=7,
+                              allowed_roots=[str(tmp_path / 'output')])   # 源文件根外→警告
+    assert report['deleted'] == 3
+    assert report['warnings'] and led.get_logs()['logs'][0]['warnings']
+    assert logs.get_logs()['logs'][0]['status'] == 'partial'
+
+
+def test_still_expired_respects_late_favorite(tmp_path):
+    """快照后、删除前收藏 → 锁内复查豁免（竞态防护）"""
+    from avradar.scheduler.retention import run_cleanup_once, is_still_expired
+    import os as _os
+    h, led, logs = _setup_cleanup_fixture(tmp_path)
+    now = datetime.now()
+    assert is_still_expired(h, 'OLD-1', 7, now) is True
+    h.set_favorite('OLD-1', True)
+    assert is_still_expired(h, 'OLD-1', 7, now) is False
+    assert is_still_expired(h, 'GONE-1', 7, now) is False
+    h.set_favorite('OLD-1', False)
+    # end-to-end：到期但复查前被收藏的不删
+    report = run_cleanup_once(h, logs, led, retain_days=7, allowed_roots=[str(tmp_path)])
+    assert report['deleted'] == 1
+
+
+def test_cleaner_configure_and_status(tmp_path):
+    from avradar.scheduler.retention import RetentionCleaner
+    c = RetentionCleaner()
+    c.configure(enabled=False, retain_days=3)
+    c.stop()
+    status = c.get_status()
+    assert status['enabled'] is False and status['retain_days'] == 3
+    assert 'last_cleanup_time' in status and 'cleanup_count' in status
