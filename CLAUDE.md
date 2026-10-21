@@ -104,10 +104,12 @@ avradar/
 │   ├── artwork.py         #   封面下载/海报处理
 │   └── translate.py       #   翻译服务
 ├── utils/                 # strings / fs / images / misc 通用工具（无内部依赖）
-├── scheduler/             # scheduler.py(线程调度) + history.py(扫描历史+进度事件记录器)
+├── scheduler/             # scheduler.py(线程调度) + history.py(扫描历史+进度事件记录器+到期判定)
 │                          # + logs.py(执行日志) + flow.py(定时扫描用例 run_scheduled_scan)
+│                          # + retention.py(定期清理线程+用例) + deletion_log.py(删除台账)
+│                          # + fsops.py(删除安全助手+共享删除核心 delete_record_files)
 ├── task_manager.py / progress_tracker.py
-├── api/                   # 路由 + fsops.py(文件删除安全助手)
+├── api/                   # 路由
 ├── web/                   # 站点爬虫（parse_data 契约）+ base + exceptions + proxyfree
 └── webui/                 # 前端静态 SPA
 ```
@@ -130,7 +132,7 @@ Dependency direction: `utils → (none)`; `config/datatype/avid → utils/config
 - `Cfg` class is the singleton config accessor
 - Supports environment variables with `AVRADAR_` prefix, nested keys via `__` (e.g. `AVRADAR_WEBUI__TOKEN`; backward compat: `JAVSP_`) and CLI args with `-o` prefix
 - `Cfg.reload()`: Clears singleton cache and reloads config from file
-- Key config classes: `Scanner`, `Network`, `Crawler`, `Summarizer`, `Translator`, `WebUIConfig`, `SchedulerConfig`
+- Key config classes: `Scanner`, `Network`, `Crawler`, `Summarizer`, `Translator`, `WebUIConfig`, `SchedulerConfig`, `RetentionConfig`
 
 ### Web Crawlers (`avradar/web/`)
 Each crawler module follows a consistent pattern:
@@ -181,7 +183,7 @@ FastAPI-based web interface with:
   - `scheduler/scheduler.py`: `ScanScheduler` background thread for scheduled scanning
 
 **Frontend** (`avradar/webui/`):
-- Four-page hash-routed SPA: dashboard / library / crawlers / settings (`#/dashboard` etc.)
+- Four-page hash-routed SPA: dashboard / library / crawlers / settings (`#/dashboard` etc.); library page has three inner tabs (records / task history / deletion ledger) with record favorite stars, per-record size + occupancy summary, and retention countdown hints; settings page has a retention group alongside the scheduler group
 - ES modules, zero build step:
   - `js/main.js`: router (unknown hash falls back to dashboard), nav wiring, `beforeLeave` dirty-page guard
   - `js/store.js`: tiny pub/sub state store; pages subscribe to slices (`taskProgress`, `wsConnected`, ...)
@@ -220,6 +222,7 @@ The repo-root `config.yml` is the developer's personal runtime config (gitignore
 - `summarizer.path.hard_link`: Use hard links instead of moving files
 - `translator.engine`: Translation service (google, bing, baidu, claude, openai; claude engine has a configurable `model`, default `claude-haiku-4-5`)
 - `scheduler`: Scheduled scanning settings (enabled, interval_minutes, retry_failed)
+- `retention`: Reverse retention cleanup (enabled [default false], retain_days [default 7]) — unfavorited successful records older than `retain_days` days get source files + output dir deleted and the record removed by the `RetentionCleaner` thread; favorites (star in library page) are permanently exempt; every deletion (auto or manual) is recorded in the deletion ledger (`scheduler/deletion_log.py`)
 - `webui`: WebUI settings (host [default 127.0.0.1], port, auto_open_browser, token [unset = no auth])
 
 Variables for naming patterns: `{num}`, `{title}`, `{actress}`, `{date}`, `{year}`, `{label}`, `{genre}`, `{censor}`, etc.
