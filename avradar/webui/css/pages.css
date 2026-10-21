@@ -673,6 +673,32 @@
     cursor: wait;
 }
 
+/* ---- 大小 / 到期提示 / 全库占用 ---- */
+.lib-size {
+    color: var(--text-muted);
+}
+
+.lib-expiry-hint {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 8px;
+    white-space: nowrap;
+}
+
+.lib-expiry-hint.due {
+    color: var(--danger);
+    border-color: currentColor;
+}
+
+.lib-summary {
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    padding: var(--space-2) 2px 0;
+    text-align: right;
+}
+
 .lib-hist-list {
     display: flex;
     flex-direction: column;

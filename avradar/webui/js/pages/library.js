@@ -110,6 +110,10 @@ let delSearchText = '';         // 台账搜索词（与记录 tab 搜索相互�
 let delSearchTimer = null;      // 台账搜索防抖句柄
 let delBusy = false;            // 清空台账防重入
 
+// ---- 定期清理信息（配置级，跨 mount 缓存；失败按功能关闭渲染） ----
+let retentionInfo = null;       // {enabled, retain_days} | null（未取到）
+let expiryHints = new Map();    // key -> 到期提示 span（收藏切换局部刷新用）
+
 export function mount(container) {
     mountGen++;                 // 新实例上线：旧实例的在途异步操作全部作废
     activePageTab = 'records';
@@ -187,11 +191,13 @@ function buildSkeleton() {
     ui.listBox = el('div', { className: 'lib-cards' },
         el('div', { className: 'empty-state' }, '加载记录…'));
     ui.pager = el('div', { className: 'lib-pager' });
+    ui.summary = el('div', { className: 'lib-summary', hidden: true });   // 全库占用行
     ui.recordsView = el('div', { className: 'lib-view' },
         el('div', { className: 'lib-toolbar' }, ui.statusTabs, ui.searchInput),
         ui.batchBar,
         ui.listBox,
-        ui.pager);
+        ui.pager,
+        ui.summary);
 
     // 3. 视图 B：任务历史（清空按钮 + 日志行列表 + 分页器；初始隐藏，切入懒加载）
     ui.histClearBtn = el('button', { className: 'btn danger', onClick: confirmClearLogs }, '清空日志');
@@ -290,10 +296,25 @@ async function refresh() {
     renderStatusTabs();
     // 封面文件名模板取自配置（进程内缓存，仅首次产生一次请求；永不 reject）
     const pattern = await coverPattern();
+    // 清理配置同理进程内缓存一次（到期提示用；失败按功能关闭渲染）
+    await ensureRetentionInfo();
     if (!ui || gen !== recordsGen) return;
     renderRecords(records, cgen, pattern);
     renderPager();
     renderBatchBar();
+    renderSummary();
+}
+
+/** 取定期清理配置（进程内缓存；失败返回 null 下次重试） */
+async function ensureRetentionInfo() {
+    if (retentionInfo) return retentionInfo;
+    try {
+        const d = await api.scheduler.retentionStatus();
+        retentionInfo = d?.config || null;
+    } catch {
+        retentionInfo = null;
+    }
+    return retentionInfo;
 }
 
 // ==================== 工具条：状态筛选 / 搜索 ====================
@@ -332,6 +353,7 @@ function renderRecords(records, cgen, pattern) {
     if (!ui) return;
     pageRecords = records;
     cardEls = new Map();
+    expiryHints = new Map();
     // 记录 key -> status（勾选跨页/跨筛选累计，构成判定不能只看当前页；
     // 能被勾选的 key 必然渲染过，故 meta 覆盖所有可选 key）
     for (const r of records) {
@@ -377,6 +399,10 @@ function recordCard(r, cgen, pattern) {
         onClick: e => toggleFavorite(r, e.currentTarget),
     }, r.favorite ? '★' : '☆');
 
+    // 到期提示：功能开启且未收藏的成功卡显示剩余天数（收藏/关闭时隐藏）
+    const hintEl = el('span', { className: 'lib-expiry-hint', hidden: true });
+    if (key) expiryHints.set(key, hintEl);
+
     // 封面：探测失败/无 output_dir 时保留番号占位块
     const cover = el('div', { className: 'lib-cover' },
         el('span', { className: 'lib-cover-ph' }, num));
@@ -405,6 +431,7 @@ function recordCard(r, cgen, pattern) {
                 el('span', { className: 'lib-num' }, num),
                 el('span', { className: `badge ${badgeClass}` }, badgeText),
                 favBtn,
+                hintEl,
                 isFailed && key && inputPath
                     ? el('button', {
                         className: 'btn lib-retry',
@@ -421,6 +448,8 @@ function recordCard(r, cgen, pattern) {
                     el('span', { className: 'lib-path-label' }, '输出'),
                     outputEl)),
             el('div', { className: 'lib-meta' },
+                isSuccess && r.size_bytes > 0
+                    ? el('span', { className: 'lib-size' }, fmtBytes(r.size_bytes)) : null,
                 el('span', {}, `尝试 ${r.attempt_count ?? 0} 次`),
                 r.last_attempt ? el('span', {}, fmt.datetime(r.last_attempt)) : null),
             // 失败态才展示错误信息；文本节点写入即转义
@@ -428,6 +457,7 @@ function recordCard(r, cgen, pattern) {
                 ? el('div', { className: 'lib-error' }, r.error_message)
                 : null));
     if (key) cardEls.set(key, { card, checkbox });
+    applyExpiryHint(r, hintEl);
     return card;
 }
 
@@ -759,6 +789,20 @@ async function doClearLogs() {
     }
 }
 
+/** 全库占用行：已整理部数 · 总占用 · 收藏数（statistics 随 records 响应带回） */
+function renderSummary() {
+    if (!ui || !stats) return;
+    const successCount = stats.success || 0;
+    const size = stats.total_size || 0;
+    ui.summary.hidden = !(successCount || size);
+    if (successCount || size) {
+        ui.summary.replaceChildren(
+            `已整理 ${successCount} 部`,
+            size ? el('span', {}, ` · 总占用 ${fmtBytes(size)}`) : null,
+            stats.favorite ? el('span', {}, ` · 收藏 ${stats.favorite}`) : null);
+    }
+}
+
 // ==================== 收藏（反向保留豁免） ====================
 
 /**
@@ -792,8 +836,39 @@ async function toggleFavorite(r, btn) {
     }
 }
 
-/** 到期提示局部刷新（Task 10 实现真逻辑，先保持调用点稳定） */
-function syncExpiryHint() { /* Task 10 填充 */ }
+/** 到期提示局部刷新（收藏切换后调用；key 不在当前页时无操作） */
+function syncExpiryHint(r) {
+    const key = r?.dvdid || r?.cid;
+    const hintEl = key ? expiryHints.get(key) : null;
+    if (hintEl) applyExpiryHint(r, hintEl);
+}
+
+/**
+ * 到期提示填充：功能开启且未收藏的成功卡显示剩余天数（向上取整天数）；
+ * remaining ≤ 0 显示"已到期"（与后端 preview 的负数语义一致）
+ */
+function applyExpiryHint(r, hintEl) {
+    if (!hintEl) return;
+    const info = retentionInfo;
+    if (!info?.enabled || !r || r.favorite || r.status !== 'success' || !r.success_at) {
+        hintEl.hidden = true;
+        return;
+    }
+    const ageDays = (Date.now() - new Date(r.success_at).getTime()) / 86400000;
+    if (!Number.isFinite(ageDays)) {
+        hintEl.hidden = true;
+        return;
+    }
+    const remaining = info.retain_days - ageDays;
+    if (remaining <= 0) {
+        hintEl.textContent = '已到期';
+        hintEl.classList.add('due');
+    } else {
+        hintEl.textContent = `${Math.ceil(remaining)} 天后清理`;
+        hintEl.classList.remove('due');
+    }
+    hintEl.hidden = false;
+}
 
 /** 批量收藏/取消收藏（任意状态可选；聚合成功/失败 toast 后刷新） */
 async function batchFavorite(fav) {
