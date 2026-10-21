@@ -119,3 +119,16 @@ def test_deletions_list_and_clear(client, isolated_scheduler):
                       params={'search': 'zzz'}).json()['pagination']['total'] == 0
     assert client.post('/api/scheduler/deletions/clear').status_code == 200
     assert client.get('/api/scheduler/deletions').json()['statistics']['total_entries'] == 0
+
+
+def test_lifespan_configures_cleaner():
+    """server 启动时清理器按配置初始化（默认关闭 → 不启动线程）"""
+    from avradar.server import app
+    from avradar.scheduler.retention import get_retention_cleaner
+    cleaner = get_retention_cleaner()
+    cleaner.configure(enabled=True, retain_days=999)   # 哨兵：lifespan 必须把它重置回配置值
+    with TestClient(app) as c:      # with 块触发 lifespan
+        assert c.get('/api/scheduler/retention').status_code == 200
+    # data/config.yml 无 retention 段 → 默认 关闭/7 天；enabled False → start() 不起线程
+    assert cleaner.enabled is False and cleaner.retain_days == 7
+    cleaner.stop()

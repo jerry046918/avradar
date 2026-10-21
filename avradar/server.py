@@ -15,6 +15,7 @@ from avradar.api import auth
 from avradar.config import Cfg
 from avradar.progress_tracker import get_tracker
 from avradar.scheduler import get_scheduler, run_scheduled_scan
+from avradar.scheduler.retention import get_retention_cleaner
 from avradar.api import config, crawlers, tasks, files
 from avradar.api import scheduler as scheduler_api
 from avradar.utils.misc import resource_path
@@ -60,10 +61,26 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"加载定时扫描配置失败: {e}")
 
+    # 定期清理（反向保留）：独立于定时扫描的守护线程
+    try:
+        cfg = Cfg()
+        cleaner = get_retention_cleaner()
+        if hasattr(cfg, 'retention') and cfg.retention:
+            cleaner.configure(
+                enabled=cfg.retention.enabled,
+                retain_days=cfg.retention.retain_days
+            )
+            if cfg.retention.enabled:
+                cleaner.start()
+                logger.info(f"定期清理已启用，保留 {cfg.retention.retain_days} 天")
+    except Exception as e:
+        logger.warning(f"加载定期清理配置失败: {e}")
+
     yield
 
     # 关闭时的清理
     scheduler.stop()
+    get_retention_cleaner().stop()
     logger.info("AVRadar WebUI 正在关闭...")
 
 
