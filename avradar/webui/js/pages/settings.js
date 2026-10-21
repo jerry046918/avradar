@@ -106,6 +106,7 @@ function buildSkeleton() {
     ui.groupsBox = el('div', { className: 'st-groups' },
         buildGroupDirectory(),
         buildGroupScheduler(),
+        buildGroupRetention(),
         buildGroupNetwork(),
         buildGroupTranslator(),
         buildGroupWebUI());
@@ -187,6 +188,19 @@ function buildGroupScheduler() {
             '整数分钟；调度器实际按 1–1440 分钟区间执行，超出会有提示但不阻止保存'),
         fieldRow('scheduler.retry_failed', '重试失败项', checkRow('scheduler.retry_failed'),
             '每轮扫描时顺带重试上次失败的影片'));
+}
+
+function buildGroupRetention() {
+    return el('section', { className: 'card st-group' },
+        el('h2', {}, '定期清理'),
+        ui.retPreview = el('div', { className: 'st-hint' }, ''),
+        fieldRow('retention.enabled', '启用定期清理', checkRow('retention.enabled'),
+            '到期未收藏的记录将自动删除源文件与整理后数据；收藏（影片库星标）的内容永久豁免'),
+        fieldRow('retention.retain_days', '保留天数',
+            ctl('retention.retain_days', el('input', {
+                type: 'number', className: 'st-input', min: 1, step: 1,
+            })),
+            '未收藏内容自刮削成功起保留的天数（不小于 1）；删除动作记入删除台账可追溯'));
 }
 
 function buildGroupNetwork() {
@@ -315,6 +329,26 @@ async function load() {
     }
     if (!ui || gen !== mountGen) return;
     applyConfig(data?.config || {});
+    refreshRetentionPolicyHint();
+}
+
+/** 定期清理区块的到期预览提示行（失败静默置空，不阻断表单） */
+async function refreshRetentionPolicyHint() {
+    if (!ui?.retPreview) return;
+    try {
+        const d = await api.scheduler.retentionPreview();
+        if (!ui?.retPreview?.isConnected) return;
+        const expired = (d?.items || []).filter(i => i.remaining_days <= 0);
+        if (!expired.length) {
+            ui.retPreview.replaceChildren('当前没有已到期待清理的记录');
+            return;
+        }
+        const freed = expired.reduce((s, i) => s + (i.size_bytes || 0), 0);
+        ui.retPreview.replaceChildren(
+            `已到期 ${expired.length} 条，启用后下一轮将释放约 ${fmtHintBytes(freed)}`);
+    } catch {
+        ui.retPreview?.replaceChildren('');
+    }
 }
 
 /**
@@ -335,6 +369,9 @@ function applyConfig(cfg, opts = {}) {
         sched_interval: Number.isFinite(Number(cfg.scheduler?.interval_minutes))
             ? Number(cfg.scheduler.interval_minutes) : 30,
         sched_retry: !!cfg.scheduler?.retry_failed,
+        ret_enabled: !!cfg.retention?.enabled,
+        ret_days: Number.isFinite(Number(cfg.retention?.retain_days))
+            ? Number(cfg.retention.retain_days) : 7,
         proxy: str(cfg.network?.proxy_server),
         timeout: str(cfg.network?.timeout),
         retry: Number.isFinite(Number(cfg.network?.retry)) ? Number(cfg.network.retry) : 0,
@@ -376,6 +413,8 @@ function fillForm() {
     ui.f['scheduler.enabled'].ctrl.checked = baseline.sched_enabled;
     v('scheduler.interval_minutes', String(baseline.sched_interval));
     ui.f['scheduler.retry_failed'].ctrl.checked = baseline.sched_retry;
+    ui.f['retention.enabled'].ctrl.checked = baseline.ret_enabled;
+    v('retention.retain_days', String(baseline.ret_days));
     v('network.proxy_server', baseline.proxy);
     v('network.timeout', baseline.timeout);
     v('network.retry', String(baseline.retry));
@@ -486,6 +525,10 @@ function fieldError(path) {
             const n = Number(v);
             return v.trim() !== '' && Number.isInteger(n) && n >= 0 ? null : '须为不小于 0 的整数';
         }
+        case 'retention.retain_days': {
+            const n = Number(v);
+            return v.trim() !== '' && Number.isInteger(n) && n >= 1 ? null : '须为不小于 1 的整数';
+        }
         default:
             return null;
     }
@@ -512,6 +555,8 @@ function collect() {
         sched_enabled: ui.f['scheduler.enabled'].ctrl.checked,
         sched_interval: Number(val('scheduler.interval_minutes')),
         sched_retry: ui.f['scheduler.retry_failed'].ctrl.checked,
+        ret_enabled: ui.f['retention.enabled'].ctrl.checked,
+        ret_days: Number(val('retention.retain_days')),
         proxy: val('network.proxy_server'),
         timeout: val('network.timeout'),
         retry: Number(val('network.retry')),
@@ -640,6 +685,8 @@ async function saveForm() {
     const schedChanged = cur.sched_enabled !== baseline.sched_enabled
         || cur.sched_interval !== baseline.sched_interval
         || cur.sched_retry !== baseline.sched_retry;
+    const retChanged = cur.ret_enabled !== baseline.ret_enabled
+        || cur.ret_days !== baseline.ret_days;
 
     const payload = {
         scanner: { input_directory: cur.input_directory || null },
@@ -652,6 +699,10 @@ async function saveForm() {
             enabled: cur.sched_enabled,
             interval_minutes: cur.sched_interval,
             retry_failed: cur.sched_retry,
+        },
+        retention: {
+            enabled: cur.ret_enabled,
+            retain_days: cur.ret_days,
         },
         network: {
             proxy_server: cur.proxy || null,
@@ -683,6 +734,17 @@ async function saveForm() {
                 });
             } catch (e) {
                 toast('配置已保存，但同步定时调度器失败：' + api.errText(e), 'warning');
+            }
+        }
+        if (retChanged) {
+            // 清理线程即时起停（该端点同时幂等回写文件）
+            try {
+                await api.scheduler.retentionConfigure({
+                    enabled: cur.ret_enabled,
+                    retain_days: cur.ret_days,
+                });
+            } catch (e) {
+                toast('配置已保存，但同步定期清理失败：' + api.errText(e), 'warning');
             }
         }
         if (!ui) return;
@@ -934,4 +996,12 @@ function confirmDiscard() {
 
 function str(v) {
     return v == null ? '' : String(v);
+}
+
+/** 字节数 → 可读大小（与影片库页 fmtBytes 同口径） */
+function fmtHintBytes(n) {
+    const v = Number(n) || 0;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(0)} KB`;
+    if (v < 1024 ** 3) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+    return `${(v / 1024 ** 3).toFixed(2)} GB`;
 }
