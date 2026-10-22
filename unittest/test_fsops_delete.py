@@ -69,3 +69,34 @@ def test_missing_files_are_silently_ignored(tmp_path):
         allowed_roots=[str(tmp_path)])
     assert result['deleted_files'] == [] and result['deleted_dir'] == ''
     assert result['freed_bytes'] == 0 and result['warnings'] == []
+
+
+def test_source_empty_parent_dirs_reclaimed(tmp_path):
+    """删除源文件后回收其空父目录（上界=输入目录；边界本身与非空兄弟不动）"""
+    from avradar.scheduler import fsops
+    inp = tmp_path / 'inbox'
+    movie_dir = inp / 'DASS-1'
+    movie_dir.mkdir(parents=True)
+    src = movie_dir / 'a.mp4'
+    src.write_bytes(b'x' * 50)
+    keep = inp / 'keep.mp4'
+    keep.write_bytes(b'y')
+    result = fsops.delete_record_files(
+        _record([str(src)]),
+        allowed_roots=[str(tmp_path)], input_dir=str(inp))
+    assert result['deleted_files'] == [str(src)]
+    assert not movie_dir.exists()            # 空壳已回收
+    assert inp.is_dir() and keep.exists()    # 输入目录本身与非空兄弟保留
+
+
+def test_source_dirs_not_reclaimed_outside_boundary(tmp_path):
+    """源目录不在输入目录边界内时不回收"""
+    from avradar.scheduler import fsops
+    d = tmp_path / 'elsewhere' / 'm'
+    d.mkdir(parents=True)
+    src = d / 'b.mp4'
+    src.write_bytes(b'x')
+    fsops.delete_record_files(
+        _record([str(src)]),
+        allowed_roots=[str(tmp_path)], input_dir=str(tmp_path / 'inbox'))
+    assert d.is_dir() and d.exists()         # 边界外原样保留

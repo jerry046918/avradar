@@ -150,11 +150,51 @@ def _collect_file_stats(paths) -> tuple:
     return existing, total
 
 
-def delete_record_files(record, allowed_roots: list = None) -> dict:
+def _cleanup_empty_source_dirs(deleted_files, input_dir: str = None):
+    """删除源文件后回收变空的父目录链（上界=输入目录，不含输入目录本身）。
+
+    源文件常以"每部一个下载目录"落在输入目录内，只删文件会留空壳。
+    input_dir 缺省读配置的 scanner.input_directory；解析失败一律不动。
+    """
+    if not deleted_files:
+        return
+    if not input_dir:
+        try:
+            cfg = Cfg()
+            input_dir = str(cfg.scanner.input_directory) if cfg.scanner.input_directory else ''
+        except Exception:
+            return
+    if not input_dir:
+        return
+    try:
+        boundary = str(pathlib.Path(os.path.abspath(input_dir)).resolve())
+    except Exception:
+        return
+    if not os.path.isdir(boundary):
+        return
+    for f in deleted_files:
+        try:
+            cur = str(pathlib.Path(os.path.abspath(os.path.dirname(f))).resolve())
+        except Exception:
+            continue
+        while cur != boundary and _within_any_root(cur, [boundary]):
+            try:
+                if not os.path.isdir(cur):
+                    break
+                if os.listdir(cur):
+                    break
+                os.rmdir(cur)
+                cur = os.path.dirname(cur)
+            except OSError:
+                break
+
+
+def delete_record_files(record, allowed_roots: list = None, input_dir: str = None) -> dict:
     """删除单条记录的源文件与输出目录（手动批量删除与定期清理共用）。
 
     返回 {deleted_files, deleted_dir, freed_bytes, warnings}；freed_bytes 为删除前
     统计（含被跳过路径的近似值），越界/失败只记警告不抛异常。
+    源侧与输出侧都会回收变空的父目录（输出侧上界=输出根，源侧上界=输入目录）。
     """
     roots = allowed_roots if allowed_roots is not None else _delete_allowed_roots()
     deleted_files = []
@@ -191,6 +231,9 @@ def delete_record_files(record, allowed_roots: list = None) -> dict:
             deleted_files.append(f)
         except Exception as e:
             warnings.append(f"删除源文件失败 {f}: {e}")
+
+    if deleted_files:
+        _cleanup_empty_source_dirs(deleted_files, input_dir=input_dir)
 
     return {
         "deleted_files": deleted_files,
