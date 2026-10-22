@@ -801,10 +801,11 @@ function renderSummary() {
     const size = stats.total_size || 0;
     ui.summary.hidden = !(successCount || size);
     if (successCount || size) {
-        ui.summary.replaceChildren(
-            `已整理 ${successCount} 部`,
-            size ? el('span', {}, ` · 总占用 ${fmtBytes(size)}`) : null,
-            stats.favorite ? el('span', {}, ` · 收藏 ${stats.favorite}`) : null);
+        // 拼成单条文本：replaceChildren 是原生 API，null 子节点会变成字面量 "null"
+        const parts = [`已整理 ${successCount} 部`];
+        if (size) parts.push(` · 总占用 ${fmtBytes(size)}`);
+        if (stats.favorite) parts.push(` · 收藏 ${stats.favorite}`);
+        ui.summary.replaceChildren(parts.join(''));
     }
 }
 

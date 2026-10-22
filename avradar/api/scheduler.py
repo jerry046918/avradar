@@ -480,12 +480,13 @@ async def clear_deletions():
 
 @router.post("/backfill-output-dir")
 async def backfill_output_dir():
-    """补全历史记录中的 output_dir 字段（优先通过硬链追踪，fallback 模板重建）"""
+    """补全/刷新历史记录：output_dir（优先硬链追踪，fallback 模板重建）与 size_bytes"""
     scheduler = get_scheduler()
     cfg = Cfg()
     pattern = str(cfg.summarizer.path.output_folder_pattern)
 
     updated = 0
+    resized = 0
     skipped = 0
     by_hardlink = 0
     by_template = 0
@@ -497,7 +498,16 @@ async def backfill_output_dir():
     has_output_root = os.path.isdir(output_root)
 
     for key, record in list(scheduler.history.records.items()):
-        if record.status != "success" or record.output_dir:
+        if record.status != "success":
+            continue
+
+        # 已有且仍存在的输出目录：只刷新大小（不动 output_dir/basename）
+        if record.output_dir and os.path.isdir(record.output_dir):
+            old_size = record.size_bytes
+            scheduler.history.update_output_dir(key, record.output_dir,
+                                                record.basename or None)
+            if scheduler.history.records[key].size_bytes != old_size:
+                resized += 1
             continue
 
         num = record.dvdid or record.cid
@@ -530,8 +540,10 @@ async def backfill_output_dir():
 
     return {
         "success": True,
-        "message": f"已补全 {updated} 条记录（硬链追踪 {by_hardlink}，模板重建 {by_template}），{skipped} 条未找到",
+        "message": (f"已补全 {updated} 条记录（硬链追踪 {by_hardlink}，模板重建 {by_template}），"
+                    f"刷新大小 {resized} 条，{skipped} 条未找到"),
         "updated": updated,
+        "resized": resized,
         "by_hardlink": by_hardlink,
         "by_template": by_template,
         "skipped": skipped

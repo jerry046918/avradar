@@ -132,3 +132,28 @@ def test_lifespan_configures_cleaner():
     # data/config.yml 无 retention 段 → 默认 关闭/7 天；enabled False → start() 不起线程
     assert cleaner.enabled is False and cleaner.retain_days == 7
     cleaner.stop()
+
+
+def test_backfill_refreshes_size_for_existing_output_dirs(client, isolated_scheduler, tmp_path):
+    """已有 output_dir 的存量记录：backfill 应刷新 size_bytes（原来直接跳过）"""
+    from avradar.scheduler.history import ScanResult
+    h = isolated_scheduler.history
+    out = tmp_path / 'o' / 'X-7'
+    out.mkdir(parents=True)
+    (out / 'X-7.mp4').write_bytes(b'x' * 900)
+    (out / 'X-7.nfo').write_bytes(b'x' * 25)
+    now = datetime.now().isoformat()
+    h.records['X-7'] = ScanResult(
+        dvdid='X-7', cid=None, files=[], status='success',
+        last_attempt=now, success_at=now,
+        output_dir=str(out), basename='X-7', size_bytes=0)
+    # 目录已不存在的记录：跳过且不动原值
+    h.records['GONE-1'] = ScanResult(
+        dvdid='GONE-1', cid=None, files=[], status='success',
+        last_attempt=now, success_at=now,
+        output_dir=str(tmp_path / 'vanished'), size_bytes=123)
+    r = client.post('/api/scheduler/backfill-output-dir')
+    assert r.status_code == 200
+    assert h.records['X-7'].size_bytes == 925          # 刷新为目录树实际大小
+    assert h.records['X-7'].basename == 'X-7'          # 已有 basename 不被清掉
+    assert h.records['GONE-1'].size_bytes == 123       # 目录缺失：保守不动
