@@ -103,6 +103,17 @@ api_router.include_router(scheduler_api.router, prefix="/scheduler", tags=["定�
 app.include_router(api_router, prefix="/api")
 
 
+# 静态 SPA 缓存纪律：主页与 /static 一律 no-cache（每次带 ETag 重验证，命中回 304）。
+# 缺失该头时浏览器按启发式缓存扣住旧 JS/CSS，镜像升级后页面跑旧代码（2026-10-22 踩坑）
+@app.middleware("http")
+async def static_no_cache(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 # WebSocket端点
 @app.websocket("/ws/progress")
 async def websocket_progress(websocket: WebSocket):

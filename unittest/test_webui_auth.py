@@ -171,3 +171,16 @@ def test_put_config_rejects_invalid(client, no_token, media_root, monkeypatch, t
     # 原文件未被写坏
     assert 'not-a-duration' not in cfg_file.read_text(encoding='utf-8')
 
+
+
+def test_static_assets_revalidate(client, no_token):
+    """主页与静态资源必须 no-cache：否则镜像升级后浏览器启发式缓存旧 SPA（2026-10-22 实际踩坑）"""
+    r1 = client.get('/')
+    assert r1.status_code == 200
+    assert r1.headers.get('cache-control') == 'no-cache'
+    r2 = client.get('/static/js/main.js')
+    assert r2.status_code == 200
+    assert r2.headers.get('cache-control') == 'no-cache'
+    r3 = client.get('/static/css/tokens.css')
+    assert r3.status_code == 200
+    assert r3.headers.get('cache-control') == 'no-cache'
