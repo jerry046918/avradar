@@ -28,7 +28,7 @@ crawler:
 crawler_cookies: {}
 network:
   proxy_free: {}
-  proxy_server: http://host.docker.internal:7897/
+  proxy_server: null
   retry: 3
   timeout: PT30S
 other:

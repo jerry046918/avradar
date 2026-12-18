@@ -54,13 +54,13 @@ uv run flake8 avradar/core avradar/utils avradar/scheduler avradar/cli.py --sele
 uv run flake8 avradar/ --select=F821   # repo-wide: must be zero
 ```
 
-**Test env quirk (this machine)**: always prefix pytest with `AVRADAR_CONFIG=config.yml`. Without it, `/app/config` resolves to `D:\app\config` on Windows (drive-relative path), the user's REAL deployment config loads (minimum_size=50MB etc.), and test_avid/test_file fail environmentally (~106 passed instead of 116+). CI on GitHub runners doesn't hit this (`/app/config` doesn't exist there).
+**Test env quirk (Windows)**: always prefix pytest with `AVRADAR_CONFIG=config.yml`. Without it, `/app/config` can resolve to `<drive>:\app\config` and load an unrelated machine-local config, making test_avid/test_file fail environmentally. CI on GitHub runners doesn't hit this (`/app/config` doesn't exist there).
 
-**Online crawler tests additionally need a proxy**: the repo-root dev config has `proxy_server: null`, so GFW-blocked crawlers (missav etc.) time out going direct. Prefix with `AVRADAR_NETWORK__PROXY_SERVER=http://127.0.0.1:7897` (confz nested-key env override; same mechanism `tools/verify_crawler.py` uses).
+**Online crawler tests additionally need a proxy**: the repo-root dev config has `proxy_server: null`, so GFW-blocked crawlers (missav etc.) time out going direct. Prefix with `AVRADAR_NETWORK__PROXY_SERVER=http://127.0.0.1:7890` (confz nested-key env override; same mechanism `tools/verify_crawler.py` uses).
 
-## Docker Release Pipeline (tar distribution, no registry)
+## Docker Release Pipeline
 
-The NAS cannot pull from registries reliably, so releases ship as tar files over the LAN. One command does build → smoke test → export:
+Published images are built by `.github/workflows/docker-publish.yml` and pushed to GitHub Container Registry (`ghcr.io/jerry046918/avradar`, tags `latest` + commit/tag refs). For LAN/offline hosts that cannot pull from registries, `tools/release_image.sh` builds → smoke tests → exports a tar:
 
 ```bash
 bash tools/release_image.sh              # build (latest + version tags) → smoke container
@@ -69,7 +69,7 @@ bash tools/release_image.sh              # build (latest + version tags) → smo
 SMOKE_PORT=18081 bash tools/release_image.sh   # override smoke port if occupied
 ```
 
-The script prints the NAS-side steps (`docker load`, volume/ownership setup, compose env incl. `AVRADAR_WEBUI__HOST=0.0.0.0` and `AVRADAR_WEBUI__TOKEN`).
+The script prints the target-side steps (`docker load`, volume/ownership setup, compose env incl. `AVRADAR_WEBUI__HOST=0.0.0.0` and `AVRADAR_WEBUI__TOKEN`).
 
 Local development container:
 
@@ -151,12 +151,12 @@ Cookie requirements by crawler (2026-10 verified; dead crawlers removed):
 - **Built-in age verification**: mgstage, prestige (handled automatically)
 - **Login required**: javdb (browser cookies via `avradar/chromium.py`, or config-file cookie)
 
-missav specifics: site sits behind a Cloudflare managed challenge that cloudscraper cannot pass — the crawler uses a module-local `curl_cffi` session with Chrome TLS impersonation (`avradar/web/missav.py`). The domain is GFW-blocked: requests must go through the configured proxy (direct connection times out; NAS deployments need a proxy egress).
+missav specifics: site sits behind a Cloudflare managed challenge that cloudscraper cannot pass — the crawler uses a module-local `curl_cffi` session with Chrome TLS impersonation (`avradar/web/missav.py`). The domain is GFW-blocked: requests must go through the configured proxy (direct connection times out; deployments need a proxy egress).
 
 netflav specifics: two-hop crawler — search page (`?type=title&keyword=<dvdid>`) then detail page by internal videoId token; both pages carry `__NEXT_DATA__` JSON which the crawler parses instead of DOM (`avradar/web/netflav.py`). Result matching is anchored on the normalized `code` field (same semantics as jav321's norm_id). Plain requests pass (no CF challenge), the domain is not GFW-blocked, and edge SSL resets (~1/6) are retried once in-module.
 
 Removed dead crawlers (2026-10): avsox, arzon, arzon_iv, fc2fan, njav.
-Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza. The `cid` selection group remains since ID routing still uses the data_src type (gyutto lives there in deployments that enable it — it needs a Clash rule routing its domain via a Japan node).
+Removed dead crawlers (2026-10-11, dual-path verified unreachable): javbus, javlib, javmenu, fanza. The `cid` selection group remains since ID routing still uses the data_src type (gyutto lives there in deployments that enable it — it needs a proxy rule routing its domain via an appropriate region node).
 
 ### ID Extraction (`avradar/avid.py`)
 - `get_id()`: Extracts DVD ID from filename using regex patterns
@@ -284,7 +284,7 @@ else:
 1. **Enable debug logging**: Set logging level to DEBUG to see full stack traces
 2. **Check crawler import**: If crawler fails silently, check `import_crawlers()` in `avradar/core/registry.py`
 3. **Live crawler diagnosis**: `tools/diagnose_live_scraping.py` (flags: `--only a,b,c` to pick crawlers, `--direct` for no-proxy; uses `tools/diagnose_config.yml` via its own path — keep the trio together; masks real domains in output). `tools/diagnose_all_sites.py` does raw per-site reachability (proxy + direct). Never paste their raw output into conversation (domain discipline above)
-4. **Per-crawler human verification**: `uv run python tools/verify_crawler.py <爬虫名> <番号>...` prints every parsed field plus the detail-page URL for eyeball comparison in a browser — output contains real metadata and must stay in the user's terminal. Defaults to the local Clash proxy (`127.0.0.1:7897`, injected via `AVRADAR_NETWORK__PROXY_SERVER` since the ambient config usually leaves `proxy_server` null); `--proxy`/`--direct` to override
+4. **Per-crawler human verification**: `uv run python tools/verify_crawler.py <爬虫名> <番号>...` prints every parsed field plus the detail-page URL for eyeball comparison in a browser — output contains real metadata and must stay in the user's terminal. Defaults to a local proxy (`127.0.0.1:7897`, injected via `AVRADAR_NETWORK__PROXY_SERVER` since the ambient config usually leaves `proxy_server` null); `--proxy`/`--direct` to override
 5. **Config not persisting**: Ensure `Cfg.confz_instance = None` is called after config changes
 6. **Docker volume issues**: Verify volume mounts with `docker inspect <container>`
 7. **File scanning issues**: Check `filename_extensions` config uses dots (`.mp4`) vs no dots (`mp4`)

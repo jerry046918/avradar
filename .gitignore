@@ -153,6 +153,11 @@ media/
 # WebUI 运行时状态（挂载 data/ 时容器写入）
 data/task_logs.json
 data/scan_history.json
+data/deletion_log.json
+data/config.bak*
+
+# 本地代码索引/分析工具缓存
+.codegraph/
 
 # brainstorm 可视化会话产物
 .superpowers/

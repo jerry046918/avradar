@@ -5,9 +5,10 @@ services:
       dockerfile: Dockerfile
       args:
         AVRADAR_VERSION: ${AVRADAR_VERSION:-0.0.0.dev0}
-    image: avradar-webui:latest
+    # 预构建镜像（GitHub Container Registry）；本地改了代码可用 --build 重新构建
+    image: ghcr.io/jerry046918/avradar:latest
     container_name: avradar-webui
-    # NAS 上共享目录属主非 1000 时，取消注释并改成对应 uid:gid（无需重建镜像）
+    # 宿主机共享目录属主非 1000 时，取消注释并改成对应 uid:gid（无需重建镜像）
     # user: "1026:100"
     ports:
       - "8080:8080"
@@ -22,10 +23,12 @@ services:
       # 容器部署必须显式监听 0.0.0.0（配置默认值已改为 127.0.0.1）
       - AVRADAR_WEBUI__HOST=0.0.0.0
       - AVRADAR_WEBUI__PORT=8080
-      # 访问令牌：留空/注释 = 无鉴权（仅本机/可信内网）；建议 NAS 上设置
+      # 访问令牌：留空/注释 = 无鉴权（仅本机/可信内网）；对外暴露时建议设置
       # - AVRADAR_WEBUI__TOKEN=change-me
-      # 宿主机 Clash 需开启"允许局域网连接"(Allow LAN)，端口按实际监听改
-      - AVRADAR_NETWORK__PROXY_SERVER=http://host.docker.internal:7897
+      # 网络代理（可选）：部分数据源需要代理访问；按需取消注释
+      # 宿主机走 Clash 时需开启"允许局域网连接"(Allow LAN)，端口按实际监听改；
+      # Linux 宿主机把 host.docker.internal 换成宿主机 IP（或为服务添加 extra_hosts）
+      # - AVRADAR_NETWORK__PROXY_SERVER=http://host.docker.internal:7897
     restart: unless-stopped
     logging:
       driver: "json-file"

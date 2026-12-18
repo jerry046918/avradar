@@ -41,7 +41,12 @@ docker-compose.yml
 # 本地数据目录（不要复制到镜像）
 input/
 output/
+dist/
 data/config.yml
+data/scan_history.json
+data/task_logs.json
+data/deletion_log.json
+data/config.bak*
 config/
 media/
 
@@ -57,3 +62,7 @@ docs/
 tools/
 docker/
 .envrc
+.codegraph/
+.superpowers/
+.pytest_cache/
+.venv/
