@@ -19,6 +19,32 @@
 - 影片库：收藏、定期清理（反向保留）、删除台账、磁盘占用统计
 - Docker 一键部署，GitHub Container Registry 提供预构建镜像
 
+## 支持的爬虫源
+
+当前内置的元数据源如下（实现位于 `avradar/web/<标识>.py`；默认启用顺序见 `data/config.yml` 的 `crawler.selection`）：
+
+| 爬虫标识 | 名称 | 适用类型 | 凭据 | 备注 |
+| --- | --- | --- | --- | --- |
+| `mgstage` | MGStage | normal | 内置 | 站点自带年龄验证，自动处理 |
+| `prestige` | Prestige | normal | 内置 | 站点自带年龄验证，自动处理 |
+| `jav321` | JAV321 | normal | 不需要 | |
+| `airav` | Airav | normal | 不需要 | |
+| `avwiki` | AVWiki | normal | 不需要 | |
+| `missav` | MissAV | normal | 不需要 | 站点带 Cloudflare 挑战，爬虫已内置 TLS 指纹处理；部分网络环境需要代理 |
+| `netflav` | Netflav | normal | 不需要 | |
+| `fc2` | FC2 | fc2 | 不需要 | |
+| `fc2ppvdb` | FC2PPVDB | fc2 | 不需要 | |
+| `dl_getchu` | DL Getchu | getchu | 不需要 | |
+| `gyutto` | Gyutto | gyutto / cid | 不需要 | 部分网络环境需要为站点配置特定地区的代理路由 |
+| `javdb` | JavDB | normal（可选） | 需要登录 Cookie | 在 WebUI「爬虫」页填写 Cookie，或配置 `crawler_cookies.javdb` |
+
+说明：
+
+- `normal` / `fc2` / `cid` / `getchu` / `gyutto` 是番号路由类型，不同影片类型会使用 `crawler.selection` 中对应组的爬虫
+- 列表顺序就是汇总优先级（同名段以靠前的源为准，其余源补缺）
+- 部分源在特定网络环境下需要配置 `network.proxy_server`（或用环境变量 `AVRADAR_NETWORK__PROXY_SERVER` 注入）；可在 WebUI「爬虫」页一键测试各源连通性
+- 外部站点可用性会随时间变化，爬虫清单与可用状态以 `avradar/config.py` 的 `CrawlerID` 及 `avradar/api/crawlers.py` 的 `CRAWLER_INFO` 为准
+
 ## 快速开始
 
 需要 [uv](https://github.com/astral-sh/uv)（推荐）或 Python 3.10–3.13。
