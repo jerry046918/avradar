@@ -198,3 +198,29 @@ def test_switch_off_leaves_subtitles_alone(tmp_path, monkeypatch):
     assert (src / 'ABC-123.chs.srt').exists() and src.is_dir()
     assert os.listdir(out) == ['ABC-123.mp4']
     assert movie.subtitle_files == []
+
+
+def test_transferred_subtitle_sources_flow_to_history_and_deletion(tmp_path, monkeypatch):
+    """链路：rename_files → movie_complete 事件 → 历史记录 → 删除记录时源字幕一并清除"""
+    from avradar.core.progress import CallbackProgress
+    from avradar.scheduler import fsops
+    from avradar.scheduler.history import ScanHistory, classify_progress_event, record_outcome
+
+    _cfg(monkeypatch)
+    monkeypatch.setattr(fsops, 'Cfg',
+                        lambda: SimpleNamespace(scanner=SimpleNamespace(input_directory=None)))
+    movie, src, out = _movie(tmp_path, [('ABC-123.mp4', b'v'), ('ABC-123.chs.srt', b's')])
+    history = ScanHistory(history_file=str(tmp_path / 'history.json'))
+    history.add_pending('ABC-123', None, movie.files)
+
+    events = []
+    hook = CallbackProgress(lambda data: events.append(data))
+    movie.rename_files(use_hardlink=True)
+    hook.movie_complete(movie, 'ABC-123', success=True, save_dir=movie.save_dir)
+    hook.close()
+    record_outcome(history, classify_progress_event(events[0]))
+    assert history.records['ABC-123'].subtitle_files == [str(src / 'ABC-123.chs.srt')]
+
+    result = fsops.delete_record_files(history.records['ABC-123'], allowed_roots=[str(tmp_path)])
+    assert result['deleted_files'] == [str(src / 'ABC-123.mp4'), str(src / 'ABC-123.chs.srt')]
+    assert not (src / 'ABC-123.chs.srt').exists() and not out.exists()

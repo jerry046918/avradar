@@ -116,12 +116,13 @@ class RetentionConfigureRequest(BaseModel):
 
 class ScanResultSnapshot:
     """Read-only snapshot of a ScanResult for batch operations"""
-    def __init__(self, status, output_dir, files, dvdid='', cid=None):
+    def __init__(self, status, output_dir, files, dvdid='', cid=None, subtitle_files=None):
         self.status = status
         self.output_dir = output_dir
         self.files = files
         self.dvdid = dvdid
         self.cid = cid
+        self.subtitle_files = list(subtitle_files or [])
 
 
 
@@ -334,6 +335,7 @@ async def batch_delete_files(request: BatchDeleteFilesRequest):
                     files=list(record.files),
                     dvdid=record.dvdid,
                     cid=record.cid,
+                    subtitle_files=getattr(record, 'subtitle_files', None),
                 )
 
     for key in request.keys:

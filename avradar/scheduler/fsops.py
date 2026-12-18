@@ -202,11 +202,12 @@ def delete_record_files(record, allowed_roots: list = None, input_dir: str = Non
     warnings = []
 
     out_dir = getattr(record, 'output_dir', '') or ''
+    source_files = list(record.files) + list(getattr(record, 'subtitle_files', None) or [])
     candidates = []
     if out_dir and os.path.isdir(out_dir):
         for dirpath, _, filenames in os.walk(out_dir):
             candidates.extend(os.path.join(dirpath, fn) for fn in filenames)
-    candidates.extend(record.files)
+    candidates.extend(source_files)
     _, freed_bytes = _collect_file_stats(candidates)
 
     if out_dir:
@@ -220,7 +221,7 @@ def delete_record_files(record, allowed_roots: list = None, input_dir: str = Non
         elif os.path.isdir(out_dir):
             warnings.append(f"输出目录路径不安全，跳过: {out_dir}")
 
-    for f in record.files:
+    for f in source_files:
         if not os.path.isfile(f):
             continue
         if not _within_any_root(f, roots):

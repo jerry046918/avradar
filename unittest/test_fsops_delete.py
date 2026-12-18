@@ -100,3 +100,33 @@ def test_source_dirs_not_reclaimed_outside_boundary(tmp_path):
         _record([str(src)]),
         allowed_roots=[str(tmp_path)], input_dir=str(tmp_path / 'inbox'))
     assert d.is_dir() and d.exists()         # 边界外原样保留
+
+
+def test_source_subtitles_deleted_with_record(tmp_path):
+    """硬链接模式下留在输入目录的源字幕随记录一并删除；同 inode 只计一次；空目录照常回收"""
+    from avradar.scheduler import fsops
+    inp = tmp_path / 'inbox'
+    src = _touch(inp / 'ABC-123' / 'ABC-123.mp4', 500)
+    srt = _touch(inp / 'ABC-123' / 'ABC-123.chs.srt', 30)
+    out_dir = tmp_path / 'output' / 'ABC-123'
+    out_dir.mkdir(parents=True)
+    os.link(src, out_dir / 'ABC-123.mp4')
+    os.link(srt, out_dir / 'ABC-123.chs.srt')
+    record = SimpleNamespace(files=[src], output_dir=str(out_dir), subtitle_files=[srt])
+    result = fsops.delete_record_files(record, allowed_roots=[str(tmp_path)], input_dir=str(inp))
+    assert result['deleted_files'] == [src, srt]
+    assert result['freed_bytes'] == 530
+    assert not os.path.exists(srt) and not inp.joinpath('ABC-123').exists()
+
+
+def test_missing_or_foreign_subtitle_sources_are_tolerated(tmp_path, tmp_path_factory):
+    """源字幕已不存在 → 静默忽略；不在允许目录内 → 记警告且不删除"""
+    outside = tmp_path_factory.mktemp('outside3')
+    foreign = _touch(outside / 'ABC-123.chs.srt')
+    src = _touch(tmp_path / 'input' / 'ABC-123.mp4')
+    record = SimpleNamespace(files=[src], output_dir='',
+                             subtitle_files=[str(tmp_path / 'gone.srt'), foreign])
+    result = delete_record_files(record, allowed_roots=[str(tmp_path)])
+    assert result['deleted_files'] == [src]
+    assert os.path.isfile(foreign)
+    assert any(foreign in w for w in result['warnings'])

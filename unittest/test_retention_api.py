@@ -157,3 +157,32 @@ def test_backfill_refreshes_size_for_existing_output_dirs(client, isolated_sched
     assert h.records['X-7'].size_bytes == 925          # 刷新为目录树实际大小
     assert h.records['X-7'].basename == 'X-7'          # 已有 basename 不被清掉
     assert h.records['GONE-1'].size_bytes == 123       # 目录缺失：保守不动
+
+
+def test_batch_delete_files_removes_subtitle_sources(client, isolated_scheduler, tmp_path, monkeypatch):
+    """手动批量删除：快照透传 subtitle_files，留在输入目录的源字幕一并删除并入台账"""
+    from avradar.api import scheduler as api_scheduler
+    from avradar.scheduler.history import ScanResult
+    real_delete = api_scheduler.delete_record_files
+    monkeypatch.setattr(api_scheduler, 'delete_record_files',
+                        lambda record: real_delete(record, allowed_roots=[str(tmp_path)]))
+    (tmp_path / 'inbox').mkdir()
+    src = tmp_path / 'inbox' / 'X-3.mp4'
+    srt = tmp_path / 'inbox' / 'X-3.chs.srt'
+    src.write_bytes(b'v')
+    srt.write_bytes(b's')
+    out_dir = tmp_path / 'output' / 'X-3'
+    out_dir.mkdir(parents=True)
+    now = datetime.now().isoformat()
+    isolated_scheduler.history.records['X-3'] = ScanResult(
+        dvdid='X-3', cid=None, files=[str(src)], status='success',
+        last_attempt=now, success_at=now,
+        output_dir=str(out_dir), subtitle_files=[str(srt)])
+    r = client.post('/api/scheduler/batch-delete-files', json={'keys': ['X-3']})
+    assert r.status_code == 200
+    result = r.json()['results'][0]
+    assert result['success']
+    assert sorted(result['deleted_source_files']) == sorted([str(src), str(srt)])
+    assert not srt.exists()
+    entry = client.get('/api/scheduler/deletions').json()['logs'][0]
+    assert sorted(entry['files']) == sorted([str(src), str(srt)])
