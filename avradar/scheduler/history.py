@@ -25,7 +25,7 @@ class ScanResult:
     favorite: bool = False    # 收藏（反向保留豁免标记）
     success_at: str = ''      # 最近一次成功时刻（到期计时起点；空=旧记录回退 last_attempt）
     size_bytes: int = 0       # 输出目录树大小（成功时统计；0=未知不计入总量）
-    subtitle_files: List[str] = field(default_factory=list)  # 随影片转移的外挂字幕源路径，硬链接模式下仍在原位
+    subtitle_files: List[str] = field(default_factory=list)  # 随影片转移的外挂字幕源路径（移动模式下源已不在原位，删除时跳过）
 
 
 class ScanHistory:

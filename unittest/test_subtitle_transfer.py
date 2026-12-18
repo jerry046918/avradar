@@ -59,6 +59,12 @@ def test_find_ignores_unrelated_files(tmp_path):
     assert find_subtitle_files(str(tmp_path / 'ABC-123.mp4')) == []
 
 
+def test_find_ignores_directories_with_subtitle_names(tmp_path):
+    _touch(tmp_path / 'ABC-123.mp4')
+    (tmp_path / 'ABC-123.chs.srt').mkdir()
+    assert find_subtitle_files(str(tmp_path / 'ABC-123.mp4')) == []
+
+
 def test_find_only_looks_in_video_folder(tmp_path):
     _touch(tmp_path / 'Subs' / 'ABC-123.chs.srt')
     _touch(tmp_path / 'ABC-123.mp4')
@@ -177,6 +183,28 @@ def test_subtitle_failure_is_only_a_warning(tmp_path, monkeypatch, caplog):
     assert (out / 'ABC-123.ass').exists()                         # 其余字幕照常转移
     assert movie.subtitle_files == [str(src / 'ABC-123.ass')]
     assert any(r.levelno == logging.WARNING and 'ABC-123.chs.srt' in r.getMessage()
+               for r in caplog.records)
+
+
+def test_subtitle_discovery_error_is_only_a_warning(tmp_path, monkeypatch, caplog):
+    """字幕目录读取失败不能把已转移的影片判为失败"""
+    _cfg(monkeypatch)
+    movie, src, out = _movie(tmp_path, [('ABC-123.mp4', b'v'), ('ABC-123.chs.srt', b's')])
+    real_listdir = os.listdir
+    raised = []
+
+    def flaky_listdir(path='.'):
+        if str(path) == str(src) and not raised:
+            raised.append(path)
+            raise PermissionError(13, 'Permission denied')
+        return real_listdir(path)
+
+    monkeypatch.setattr(os, 'listdir', flaky_listdir)
+    with caplog.at_level(logging.WARNING, logger='avradar.datatype'):
+        movie.rename_files(use_hardlink=True)
+    assert (out / 'ABC-123.mp4').exists()
+    assert movie.subtitle_files == []
+    assert any(r.levelno == logging.WARNING and str(src / 'ABC-123.mp4') in r.getMessage()
                for r in caplog.records)
 
 

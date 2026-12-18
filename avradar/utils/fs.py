@@ -25,7 +25,10 @@ def find_subtitle_files(video_path: str) -> List[Tuple[str, str]]:
     video_stem = os.path.splitext(os.path.basename(video_path))[0]
     stem_lower = video_stem.lower()
     results = []
-    for name in os.listdir(folder):
+    for name in os.listdir(folder or '.'):
+        full_path = os.path.join(folder, name)
+        if not os.path.isfile(full_path):
+            continue
         stem, ext = os.path.splitext(name)
         if ext.lower() not in SUBTITLE_EXTENSIONS:
             continue
@@ -35,7 +38,7 @@ def find_subtitle_files(video_path: str) -> List[Tuple[str, str]]:
             tag = stem[len(video_stem):]
         else:
             continue
-        results.append((os.path.join(folder, name), tag))
+        results.append((full_path, tag))
     results.sort(key=lambda item: item[0])
     return results
 

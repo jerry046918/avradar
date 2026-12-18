@@ -189,7 +189,13 @@ class Movie:
 
     def _transfer_subtitles(self, video_path: str, part_suffix: str, move_file) -> None:
         """把影片配套的外挂字幕一并转移到输出目录，沿用影片的新 basename 并保留语言标签"""
-        for src, tag in find_subtitle_files(video_path):
+        try:
+            subtitles = find_subtitle_files(video_path)
+        except OSError as e:
+            # 字幕发现失败只影响字幕本身，不影响影片
+            logger.warning(f"查找字幕失败，跳过字幕转移: '{video_path}' ({e})")
+            return
+        for src, tag in subtitles:
             ext = os.path.splitext(src)[1]
             dst = os.path.join(self.save_dir, self.basename + part_suffix + tag + ext)
             try:
