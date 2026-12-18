@@ -133,3 +133,18 @@ def test_scrape_movies_end_batch_called_when_hook_raises(monkeypatch):
     with pytest.raises(RuntimeError):
         P._scrape_movies([Movie('X-1')], ExplodingHook())
     assert calls == ['begin_batch', 'end_batch']
+
+
+def test_callback_progress_complete_carries_subtitle_files():
+    """随影片转移的外挂字幕源路径进入 movie_complete 事件；没有字幕时不带该字段"""
+    from avradar.core.progress import CallbackProgress
+    from avradar.datatype import Movie
+    got = []
+    cp = CallbackProgress(lambda data: got.append(data))
+    with_subs = Movie('X-1')
+    with_subs.subtitle_files = ['/in/X-1.chs.srt']
+    cp.movie_complete(with_subs, 'X-1', success=True, save_dir='/o/X-1')
+    cp.movie_complete(Movie('X-2'), 'X-2', success=True, save_dir='/o/X-2')
+    cp.close()
+    assert got[0]['subtitle_files'] == ['/in/X-1.chs.srt']
+    assert 'subtitle_files' not in got[1]

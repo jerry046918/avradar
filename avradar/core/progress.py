@@ -129,6 +129,10 @@ class CallbackProgress:
         # 整理时实际生成的basename（含 -UC 等属性后缀），展示层按它精确定位封面
         if getattr(movie, 'basename', None):
             data["basename"] = movie.basename
+        # 随影片转移的外挂字幕源路径（删除时用来找回这些文件）
+        subtitle_files = getattr(movie, 'subtitle_files', None)
+        if subtitle_files:
+            data["subtitle_files"] = list(subtitle_files)
         if error:
             data["error"] = error
         self._send(data)

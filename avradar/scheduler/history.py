@@ -5,7 +5,7 @@ import threading
 import logging
 from datetime import datetime
 from typing import Dict, List, Optional
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ class ScanResult:
     favorite: bool = False    # 收藏（反向保留豁免标记）
     success_at: str = ''      # 最近一次成功时刻（到期计时起点；空=旧记录回退 last_attempt）
     size_bytes: int = 0       # 输出目录树大小（成功时统计；0=未知不计入总量）
+    subtitle_files: List[str] = field(default_factory=list)  # 随影片转移的外挂字幕源路径，硬链接模式下仍在原位
 
 
 class ScanHistory:
@@ -106,13 +107,16 @@ class ScanHistory:
                 self.records[key].last_attempt = datetime.now().isoformat()
                 self._save()
 
-    def update_output_dir(self, key: str, output_dir: str, basename: str = None):
-        """更新记录的输出目录、basename 与输出目录树大小"""
+    def update_output_dir(self, key: str, output_dir: str, basename: str = None,
+                          subtitle_files: List[str] = None):
+        """更新记录的输出目录、basename、字幕源路径与输出目录树大小"""
         with self._lock:
             if key in self.records:
                 self.records[key].output_dir = output_dir
                 if basename:
                     self.records[key].basename = basename
+                if subtitle_files:
+                    self.records[key].subtitle_files = list(subtitle_files)
                 self.records[key].size_bytes = self._dir_size(output_dir)
                 self._save()
 
@@ -220,6 +224,7 @@ class ScanOutcome:
     save_dir: str = ''
     basename: str = ''
     error: str = ''
+    subtitle_files: List[str] = field(default_factory=list)
 
 
 def classify_progress_event(event: dict) -> Optional[ScanOutcome]:
@@ -238,6 +243,7 @@ def classify_progress_event(event: dict) -> Optional[ScanOutcome]:
         save_dir=event.get('save_dir', '') or '',
         basename=event.get('basename', '') or '',
         error=event.get('error', '') or '',
+        subtitle_files=list(event.get('subtitle_files') or []),
     )
 
 
@@ -249,7 +255,7 @@ def record_outcome(history: ScanHistory, outcome: ScanOutcome) -> str:
     history.mark_success(outcome.dvdid)
     if outcome.save_dir:
         history.update_output_dir(outcome.dvdid, outcome.save_dir,
-                                  outcome.basename or None)
+                                  outcome.basename or None, outcome.subtitle_files or None)
     return 'exists' if outcome.already_exists else 'success'
 
 
