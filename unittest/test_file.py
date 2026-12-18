@@ -211,7 +211,7 @@ def test_scan_movies__mix_data(prepare_files):
 
 
 # 文件夹以番号命名，文件夹内同时有带番号的影片和广告
-@pytest.mark.parametrize('files', [{'ABC-123/ABC-123.mp4': DEFAULT_SIZE, 'ABC-123/广告1.mp4': 1024, 'ABC-123/广告2.mp4': 243269631}])
+@pytest.mark.parametrize('files', [{'ABC-123/ABC-123.mp4': DEFAULT_SIZE, 'ABC-123/广告1.mp4': 1024, 'ABC-123/广告2.mp4': 10*2**20}])
 def test_scan_movies__1_video_with_ad(prepare_files):
     movies = scan_movies(tmp_folder)
     assert len(movies) == 1
@@ -220,7 +220,7 @@ def test_scan_movies__1_video_with_ad(prepare_files):
 
 
 # 文件夹内同时有多部带番号的影片和广告
-@pytest.mark.parametrize('files', [{'ABC-123.mp4': DEFAULT_SIZE, 'DEF-456.mp4': DEFAULT_SIZE, '广告1.mp4': 1024, '广告2.mp4': 243269631}])
+@pytest.mark.parametrize('files', [{'ABC-123.mp4': DEFAULT_SIZE, 'DEF-456.mp4': DEFAULT_SIZE, '广告1.mp4': 1024, '广告2.mp4': 10*2**20}])
 def test_scan_movies__n_video_with_ad(prepare_files):
     movies = scan_movies(tmp_folder)
     assert len(movies) == 2
