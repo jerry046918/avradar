@@ -91,6 +91,37 @@ docker compose up -d --build
 
 自定义拉取镜像名或版本时，也可以直接使用 `ghcr.io/jerry046918/avradar` 的 `latest` / 版本标签（见 [Packages](https://github.com/jerry046918/avradar/pkgs/container/avradar)）。若镜像尚未设为公开，需要先 `docker login ghcr.io`。
 
+### Docker Compose 参数说明
+
+以下是仓库自带 `docker-compose.yml` 中可配置的参数及默认值，按需修改后执行 `docker compose up -d` 生效：
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `image` | `ghcr.io/jerry046918/avradar:latest` | 使用的镜像；本地构建或自建镜像时改这里 |
+| `build.context` / `build.dockerfile` | `.` / `Dockerfile` | 本地构建的上下文与 Dockerfile 路径 |
+| `build.args.AVRADAR_VERSION` | `${AVRADAR_VERSION:-0.0.0.dev0}` | 构建时注入的包版本，需为 PEP 440 格式（如 `0.0.0.dev0+g<sha>`）；可用同名环境变量或 `.env` 覆盖 |
+| `container_name` | `avradar-webui` | 容器名称（`docker logs` / `docker exec` 用） |
+| `user` | 未设置（镜像内 `app` 用户，UID/GID 1000） | 挂载目录属主不是 1000 时取消注释并设成 `"uid:gid"`，无需重建镜像；也可以构建时传 `--build-arg UID=... GID=...` |
+| `ports` | `"8080:8080"` | 宿主机端口:容器端口；宿主机 8080 被占用时只改左侧，如 `"18080:8080"`，然后访问 `http://localhost:18080` |
+| `volumes` | `./media:/app/media`<br>`./data:/app/config` | 媒体目录（输入、输出、硬链）与配置/运行数据目录 |
+| `environment.TZ` | `Asia/Shanghai` | 容器时区 |
+| `environment` → `AVRADAR_CONFIG` | `/app/config/config.yml` | 配置文件路径（位于挂载的 `./data` 中） |
+| `environment` → `AVRADAR_DATA_DIR` | `/app/config` | 扫描历史、任务日志、删除台账等运行时 JSON 的目录 |
+| `environment` → `AVRADAR_MEDIA_DIR` | `/app/media` | 媒体根目录；首次启动自动生成默认配置时用它替换路径模板中的 `{media_dir}` |
+| `environment` → `AVRADAR_WEBUI__HOST` | `0.0.0.0` | WebUI 监听地址；容器内必须监听 `0.0.0.0` 才能从宿主机访问（配置文件默认值为 `127.0.0.1`） |
+| `environment` → `AVRADAR_WEBUI__PORT` | `8080` | 容器内 WebUI 端口；改这里时记得同步修改 `ports` 映射的右侧 |
+| `environment` → `AVRADAR_WEBUI__TOKEN` | 注释掉（不鉴权） | 访问令牌；设置后 HTTP API 需带 `X-API-Token` 头，WebSocket 需带 `?token=`；对外暴露时建议设置 |
+| `environment` → `AVRADAR_NETWORK__PROXY_SERVER` | 注释掉（不使用代理） | 网络代理地址；Windows/macOS 宿主可用 `http://host.docker.internal:<端口>` 指向宿主代理，Linux 宿主改成宿主机 IP 或配合 `extra_hosts` |
+| `restart` | `unless-stopped` | 容器重启策略（可选 `always` / `on-failure` / `no`） |
+| `logging.driver` / `logging.options` | `json-file`，`max-size: 10m`，`max-file: 3` | 容器日志轮转，最多保留 3 个 10MB 日志文件 |
+
+补充说明：
+
+- 上述 `AVRADAR_*` 环境变量采用统一规则：前缀 `AVRADAR_` + `__` 表示配置文件的嵌套层级，可以覆盖 `data/config.yml` 中的任意配置项（例如 `AVRADAR_WEBUI__TOKEN` 对应 `webui.token`、`AVRADAR_NETWORK__PROXY_SERVER` 对应 `network.proxy_server`）；其余配置项直接改 `data/config.yml` 或在 WebUI 设置页修改即可
+- 除 `${AVRADAR_VERSION:-...}` 外，compose 里的值都是直接写死的；需要环境变量替换时可以在仓库根目录放一个 `.env` 文件，或在 compose 中改成 `${变量:-默认值}` 写法
+- 镜像内置了 `HEALTHCHECK`（每 30 秒请求 `/health`，启动宽限期 15 秒，重试 3 次），无需在 compose 里另配健康检查；`/health` 不需要访问令牌
+- 修改 `image` 标签后先 `docker compose pull` 再 `docker compose up -d`；修改 `environment` 或 `volumes` 后直接 `docker compose up -d` 即可重建容器
+
 ## 配置
 
 编辑 `config.yml`（本地）或 `data/config.yml`（Docker）选择数据源、命名模板、翻译引擎等，也可在 WebUI 设置页在线修改。完整字段说明见 `data/config.yml` 与 `data/config.default.yml`。常用项：
