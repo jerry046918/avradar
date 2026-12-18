@@ -149,6 +149,7 @@ class PathSummarize(BaseConfig):
     max_actress_count: PositiveInt = 10
     hard_link: bool
     name_max_length: PositiveInt = 255  # 单个文件名/目录名的最大长度（字节），默认255适配大多数Linux文件系统
+    transfer_subtitles: bool = True  # 整理影片时一并转移配套的外挂字幕
 
 class TitleSummarize(BaseConfig):
     remove_trailing_actor_name: bool

@@ -7,6 +7,7 @@ import logging
 from functools import cached_property
 
 from avradar.config import Cfg
+from avradar.utils.fs import find_subtitle_files
 from avradar.utils.misc import resource_path, detect_special_attr
 
 
@@ -118,6 +119,7 @@ class Movie:
         self.fanart_file = None         # fanart文件的路径
         self.poster_file = None         # poster文件的路径
         self.new_paths = None           # 重命名后的新路径列表（rename_files 时填充）
+        self.subtitle_files = []        # 随影片转移的外挂字幕源路径
         self.guid = None                # GUI使用的唯一标识，通过dvdid和files做md5生成
 
     @cached_property
@@ -166,24 +168,40 @@ class Movie:
             # 目前StreamHandler并未设置filter，为了避免显示中出现重复的日志，这里暂时只能用debug级别
             filemove_logger.debug(f'移动（重命名）文件: \n  原路径: "{src}"\n  新路径: "{abs_dst}"')
 
+        transfer_subtitles = Cfg().summarizer.path.transfer_subtitles
+        if len(self.files) == 1:
+            parts = [(self.files[0], '')]
+        else:
+            parts = [(fullpath, f'-CD{i}') for i, fullpath in enumerate(self.files, start=1)]
         new_paths = []
         dir = os.path.dirname(self.files[0])
-        if len(self.files) == 1:
-            fullpath = self.files[0]
+        for fullpath, part_suffix in parts:
             ext = os.path.splitext(fullpath)[1]
-            newpath = os.path.join(self.save_dir, self.basename + ext)
+            newpath = os.path.join(self.save_dir, self.basename + part_suffix + ext)
             move_file(fullpath, newpath)
             new_paths.append(newpath)
-        else:
-            for i, fullpath in enumerate(self.files, start=1):
-                ext = os.path.splitext(fullpath)[1]
-                newpath = os.path.join(self.save_dir, self.basename + f'-CD{i}' + ext)
-                move_file(fullpath, newpath)
-                new_paths.append(newpath)
+            if transfer_subtitles:
+                self._transfer_subtitles(fullpath, part_suffix, move_file)
         self.new_paths = new_paths
         if len(os.listdir(dir)) == 0:
             #如果移动文件后目录为空则删除该目录
             os.rmdir(dir)
+
+    def _transfer_subtitles(self, video_path: str, part_suffix: str, move_file) -> None:
+        """把影片配套的外挂字幕一并转移到输出目录，沿用影片的新 basename 并保留语言标签"""
+        for src, tag in find_subtitle_files(video_path):
+            ext = os.path.splitext(src)[1]
+            dst = os.path.join(self.save_dir, self.basename + part_suffix + tag + ext)
+            try:
+                move_file(src, dst)
+            except FileExistsError:
+                # 目标已存在同名字幕：保留现有文件，源字幕留在原位
+                logger.info(f"字幕已存在，跳过转移: '{src}'")
+            except OSError as e:
+                # 字幕转移失败只影响字幕本身，不影响影片
+                logger.warning(f"字幕转移失败，已保留在原位: '{src}' ({e})")
+            else:
+                self.subtitle_files.append(src)
 
 
 class GenreMap(dict):
