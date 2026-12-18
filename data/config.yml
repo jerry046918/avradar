@@ -96,6 +96,7 @@ summarizer:
     max_actress_count: 10
     name_max_length: 255
     output_folder_pattern: /app/media/output/{actress}/{num}
+    transfer_subtitles: true
   title:
     remove_trailing_actor_name: false
 translator:

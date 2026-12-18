@@ -173,7 +173,10 @@ function buildGroupDirectory() {
             '文件重命名的基础名（不含扩展名）'),
         fieldRow('summarizer.path.hard_link', '使用硬链接',
             checkRow('summarizer.path.hard_link'),
-            '整理文件时以硬链接代替移动，原文件保留在原位'));
+            '整理文件时以硬链接代替移动，原文件保留在原位'),
+        fieldRow('summarizer.path.transfer_subtitles', '一并转移外挂字幕',
+            checkRow('summarizer.path.transfer_subtitles'),
+            '整理影片时，把与视频同名的字幕文件（.srt / .ass 等）一并带到输出目录并改成新文件名'));
 }
 
 function buildGroupScheduler() {
@@ -365,6 +368,7 @@ function applyConfig(cfg, opts = {}) {
         output_folder_pattern: str(cfg.summarizer?.path?.output_folder_pattern),
         basename_pattern: str(cfg.summarizer?.path?.basename_pattern),
         hard_link: !!cfg.summarizer?.path?.hard_link,
+        transfer_subtitles: cfg.summarizer?.path?.transfer_subtitles !== false,
         sched_enabled: !!cfg.scheduler?.enabled,
         sched_interval: Number.isFinite(Number(cfg.scheduler?.interval_minutes))
             ? Number(cfg.scheduler.interval_minutes) : 30,
@@ -410,6 +414,7 @@ function fillForm() {
     v('summarizer.path.output_folder_pattern', baseline.output_folder_pattern);
     v('summarizer.path.basename_pattern', baseline.basename_pattern);
     ui.f['summarizer.path.hard_link'].ctrl.checked = baseline.hard_link;
+    ui.f['summarizer.path.transfer_subtitles'].ctrl.checked = baseline.transfer_subtitles;
     ui.f['scheduler.enabled'].ctrl.checked = baseline.sched_enabled;
     v('scheduler.interval_minutes', String(baseline.sched_interval));
     ui.f['scheduler.retry_failed'].ctrl.checked = baseline.sched_retry;
@@ -552,6 +557,7 @@ function collect() {
         output_folder_pattern: val('summarizer.path.output_folder_pattern'),
         basename_pattern: val('summarizer.path.basename_pattern'),
         hard_link: ui.f['summarizer.path.hard_link'].ctrl.checked,
+        transfer_subtitles: ui.f['summarizer.path.transfer_subtitles'].ctrl.checked,
         sched_enabled: ui.f['scheduler.enabled'].ctrl.checked,
         sched_interval: Number(val('scheduler.interval_minutes')),
         sched_retry: ui.f['scheduler.retry_failed'].ctrl.checked,
@@ -694,6 +700,7 @@ async function saveForm() {
             output_folder_pattern: cur.output_folder_pattern,
             basename_pattern: cur.basename_pattern,
             hard_link: cur.hard_link,
+            transfer_subtitles: cur.transfer_subtitles,
         } },
         scheduler: {
             enabled: cur.sched_enabled,

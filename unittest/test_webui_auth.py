@@ -158,6 +158,12 @@ def test_config_template_is_schema_valid(client, no_token):
     Cfg.model_validate(template)
 
 
+def test_config_template_lists_subtitle_switch(client, no_token):
+    import yaml
+    template = yaml.safe_load(client.get('/api/config/template').json()['template'])
+    assert template['summarizer']['path']['transfer_subtitles'] is True
+
+
 def test_put_config_rejects_invalid(client, no_token, media_root, monkeypatch, tmp_path):
     """PUT 非法配置必须被拒绝且不落盘（B19）"""
     import yaml

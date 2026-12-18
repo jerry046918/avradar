@@ -201,6 +201,7 @@ FastAPI-based web interface with:
 4. `core.summarizer.info_summary()`: Merges data based on configured priority
 5. `core.naming.generate_names()`: Generates output paths from template patterns
 6. `nfo.write_nfo()`: Creates NFO file with final metadata
+7. `Movie.rename_files()`: moves or hard-links the video and, when `transfer_subtitles` is on, its sidecar subtitles
 
 ### Web Exceptions (`avradar/web/exceptions.py`)
 - `CrawlerError`: Base class for all crawler errors
@@ -220,6 +221,7 @@ The repo-root `config.yml` is the developer's personal runtime config (gitignore
 - `summarizer.path.output_folder_pattern`: Output directory naming pattern
 - `summarizer.path.basename_pattern`: File naming pattern
 - `summarizer.path.hard_link`: Use hard links instead of moving files
+- `summarizer.path.transfer_subtitles` (default true): sidecar subtitles travel with the video — files in the video's folder named `<video-stem>` or `<video-stem>.<tag>` with a subtitle extension (`.srt .ass .ssa .sub .idx .vtt .smi`) are moved/hard-linked like the video and renamed to `<basename>[-CDi][.<tag>]<ext>`; transferred source paths are stored on the history record (`subtitle_files`) so manual/retention deletion removes them too
 - `translator.engine`: Translation service (google, bing, baidu, claude, openai; claude engine has a configurable `model`, default `claude-haiku-4-5`)
 - `scheduler`: Scheduled scanning settings (enabled, interval_minutes, retry_failed)
 - `retention`: Reverse retention cleanup (enabled [default false], retain_days [default 7]) — unfavorited successful records older than `retain_days` days get source files + output dir deleted and the record removed by the `RetentionCleaner` thread; favorites (star in library page) are permanently exempt; every deletion (auto or manual) is recorded in the deletion ledger (`scheduler/deletion_log.py`)

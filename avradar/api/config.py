@@ -289,6 +289,7 @@ summarizer:
     max_actress_count: 10
     name_max_length: 255
     hard_link: false
+    transfer_subtitles: true  # 整理影片时一并转移配套的外挂字幕
   title:
     remove_trailing_actor_name: false
   nfo:

@@ -71,6 +71,7 @@ summarizer:
     length_by_byte: false
     max_actress_count: 10
     hard_link: false
+    transfer_subtitles: true
   nfo:
     basename_pattern: "{num}"
     title_pattern: "{title}"

@@ -224,3 +224,13 @@ def test_transferred_subtitle_sources_flow_to_history_and_deletion(tmp_path, mon
     result = fsops.delete_record_files(history.records['ABC-123'], allowed_roots=[str(tmp_path)])
     assert result['deleted_files'] == [str(src / 'ABC-123.mp4'), str(src / 'ABC-123.chs.srt')]
     assert not (src / 'ABC-123.chs.srt').exists() and not out.exists()
+
+
+def test_config_templates_list_the_switch():
+    """两份 YAML 模板都列出开关；默认配置模板的 {media_dir} 令牌仍恰好出现一次"""
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    for name in ('data/config.yml', 'data/config.default.yml'):
+        text = (root / name).read_text(encoding='utf-8')
+        assert yaml.safe_load(text)['summarizer']['path']['transfer_subtitles'] is True
+    assert (root / 'data' / 'config.default.yml').read_text(encoding='utf-8').count('{media_dir}') == 1
