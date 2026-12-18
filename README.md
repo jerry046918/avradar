@@ -153,7 +153,8 @@ def parse_data(movie: MovieInfo):
 
 ## 快速开始
 
-需要 [uv](https://github.com/astral-sh/uv)（推荐）或 Python 3.10–3.13。
+- **本地运行 / 测试（源码方式）**：需要 [uv](https://github.com/astral-sh/uv)（推荐）或 Python 3.10–3.13
+- **Docker 部署**：只需要 Docker 与 Docker Compose，无需在宿主机安装 Python 或 uv（依赖打包在镜像内，预构建镜像可直接从 GHCR 拉取）
 
 ### 本地运行
 
@@ -174,7 +175,7 @@ uv run avradar
 
 ### Docker 部署
 
-仓库自带 `docker-compose.yml`，默认把 `./media` 挂到 `/app/media`、`./data` 挂到 `/app/config`：
+仓库自带 `docker-compose.yml`，默认把 `./media` 挂到 `/app/media`、`./data` 挂到 `/app/config`。宿主机只需要 Docker（+ Compose），不需要 Python/uv：
 
 ```bash
 mkdir -p media/input
