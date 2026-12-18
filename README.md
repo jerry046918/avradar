@@ -45,6 +45,112 @@
 - 部分源在特定网络环境下需要配置 `network.proxy_server`（或用环境变量 `AVRADAR_NETWORK__PROXY_SERVER` 注入）；可在 WebUI「爬虫」页一键测试各源连通性
 - 外部站点可用性会随时间变化，爬虫清单与可用状态以 `avradar/config.py` 的 `CrawlerID` 及 `avradar/api/crawlers.py` 的 `CRAWLER_INFO` 为准
 
+## 开发新的爬虫源
+
+新增一个爬虫模块时，需要遵循下面的接口与行为约定，确保它能被调度器发现、能正确参与多源汇总，并且在测试中不会泄漏真实元数据。
+
+### 1. 模块位置与入口函数
+
+- 在 `avradar/web/<标识>.py` 新建模块（标识使用小写字母/下划线，如 `mysite`）
+- 导出 `parse_data(movie: MovieInfo)`：**就地修改传入的 `MovieInfo` 对象**，不要返回新对象
+- 可选导出 `parse_clean_data(movie: MovieInfo)`：如果模块提供该函数，抓取核心会优先调用它（用于 genre 归一化、封面有效性校验等清洗逻辑）；没有则调用 `parse_data`
+- 网络请求通过 `avradar.web.base` 的 `Request`（或 `get_html` / `post_html`）发起，以复用统一的代理、超时和 UA 处理；需要自定义 Header/Cookie 时在模块内实例化 `Request` 后调整其属性，不要绕过 `base` 直接裸写请求（除非站点有特殊反爬要求，此时请在模块内说明并封装好）
+- 需要登录 Cookie 的站点在模块内调用 `apply_custom_cookies(request, CrawlerID.<你的标识>)` 应用 WebUI/配置中保存的 Cookie
+
+```python
+# avradar/web/mysite.py 的最小骨架
+from avradar.web.base import Request
+from avradar.web.exceptions import MovieNotFoundError
+from avradar.datatype import MovieInfo
+
+def parse_data(movie: MovieInfo):
+    req = Request()
+    # 按番号搜索/请求详情页；务必先判断 xpath 结果非空再取 [0]
+    # 搜索结果命中的番号要与查询番号归一化比对，不一致时不要写入数据
+    ...
+```
+
+### 2. 字段填充规范
+
+`MovieInfo`（`avradar/datatype.py`）中常用字段的约定：
+
+| 字段 | 约定 |
+| --- | --- |
+| `dvdid` / `cid` | 番号 / DMM Content ID；按站点实际返回填写，至少保证能被后续按番号处理 |
+| `url` | 影片详情页 URL（必填） |
+| `title` | 影片标题（必填）；只有标题被改写时才填 `ori_title` 保存原始标题 |
+| `cover` | 封面图片 URL（必填）；有高清大图时可另填 `big_cover` |
+| `actress` / `actress_pics` | 女优列表 / 名字到头像 URL 的映射；无数据时保持 `None`（不要填 `[]` / `{}`） |
+| `genre` / `genre_id` | 分类标签列表 / 对应 ID 列表；文案以各站原始值为准，由汇总层的 `GenreMap` 统一翻译 |
+| `duration` | 时长，**单位为分钟的字符串**（如 `'120'`） |
+| `publish_date` | 发布日期，`YYYY-MM-DD` 字符串 |
+| `score` | 评分，10 分制的字符串（如 `'8.5'`） |
+| `uncensored` | 是否无码（布尔值） |
+| `serial` / `director` / `producer` / `publisher` | 系列 / 导演 / 制作商 / 发行商 |
+| `preview_pics` / `preview_video` | 预览图 URL 列表 / 预览视频 URL |
+| `plot` / `magnet` | 简介 / 磁力链接 |
+
+补充约定：
+
+- 列表字段为空时填 `None`，不要填 `[]` 或 `{}`；字符串字段缺失时保持 `None`
+- 所有的 `xpath` 结果在取 `[0]` 之前必须判空；页面结构不符或影片不存在时抛出 `MovieNotFoundError(__name__, movie.dvdid)`，不要裸抛 `IndexError`
+- 如果通过站内搜索定位影片，必须将搜索结果番号归一化为“字母标签 + 数字”后与查询番号比对（参考 `jav321` / `netflav` 中的 `norm_id` 写法），拒绝模糊匹配结果，避免错误影片的数据进入汇总
+
+### 3. 异常与失败语义
+
+使用 `avradar/web/exceptions.py` 中定义的异常，抓取核心会按类型处理：
+
+| 异常 | 含义 | 调度器行为 |
+| --- | --- | --- |
+| `MovieNotFoundError` | 站点没有这部影片或页面结构不符 | 标记该源 skipped，不影响其他源 |
+| `MovieDuplicateError` | 搜索结果存在多个完全匹配 | 该源失败 |
+| `SiteBlocked` | IP 被封锁 / 触发反爬 | 该源失败 |
+| `SitePermissionError` | 权限不足 | 该源失败 |
+| `CredentialError` | 缺少 Cookie/登录凭据 | 该源失败 |
+| `WebsiteError` / `OtherError` | 非预期状态码或其他错误 | 该源失败 |
+| `requests.exceptions.RequestException` | 网络层错误 | 按 `network.retry` 自动重试，耗尽后该源失败 |
+
+某个源失败时整批任务仍会继续处理其他源和其他影片；不要自行吞掉异常假装成功。
+
+### 4. 注册与配置（缺一步都会导致爬虫不可用）
+
+1. 在 `avradar/config.py` 的 `CrawlerID` 枚举中添加对应标识
+2. 把标识加入 `data/config.yml` 与 `data/config.default.yml` 中合适的 `crawler.selection` 分组：
+   - `normal`：普通番号；`fc2`：FC2 类；`cid` / `getchu` / `gyutto` 等按路由类型对应
+   - 同一分组内的列表顺序即汇总优先级（靠前的源优先提供字段，靠后的源补缺）
+3. 在 `avradar/api/crawlers.py` 的 `CRAWLER_INFO` 中补充该爬虫的信息（显示名称、站点地址、`use_scraper`、`cookie_type`、`cookie_note`），并同步更新 README 的「支持的爬虫源」表格
+4. 如果该源需要贡献 `crawler.required_keys` 中的字段，确认其输出能覆盖这些字段
+
+### 5. 测试与人工核对
+
+1. **离线桩测试**（推荐）：对解析逻辑写不依赖网络的单元测试（可用纯函数拆分 + 构造 HTML 片段），断言字段名与格式，不要把真实站点内容或真实元数据写进仓库
+2. **在线结构测试**：在 `unittest/test_crawler_structure.py` 的 `CASES` 中增加一行 `(爬虫标识, 已验证番号, 'dvdid' 或 'cid', 额外必填字段)`，然后运行：
+
+   ```bash
+   uv run pytest unittest/test_crawler_structure.py -k <标识>
+   ```
+
+   该测试只断言字段存在/非空，**失败信息与测试输出中禁止出现字段值**（真实标题、女优名等属于敏感内容）
+3. **人工核对解析结果**：
+
+   ```bash
+   uv run python tools/verify_crawler.py <标识> <番号> [更多番号...]
+   uv run python tools/verify_crawler.py <标识> <番号> --proxy http://127.0.0.1:7890
+   uv run python tools/verify_crawler.py <标识> <番号> --direct
+   ```
+
+   工具会打印所有解析字段和详情页 URL 供浏览器对照；输出包含真实元数据，只在本地终端查看，不要粘贴到对话或提交进仓库
+
+### 6. 提交前检查清单
+
+- [ ] `parse_data` 能被 `avradar.web.<标识>` 正常导入，`CrawlerID` / `CRAWLER_INFO` / `crawler.selection` 三处已注册
+- [ ] `url`、`title`、`cover` 等必需字段有值，空列表用 `None`，`duration` 为分钟字符串，`publish_date` 为 `YYYY-MM-DD`
+- [ ] 所有 xpath 访问前有判空，找不到时抛 `MovieNotFoundError`
+- [ ] 搜索型爬虫做了番号归一化锚定，不会把相近番号的数据写进 `MovieInfo`
+- [ ] 在 `unittest/test_crawler_structure.py` 的 `CASES` 中有条目，且在线结构测试通过（或给出环境受限的合理说明）
+- [ ] 已用 `tools/verify_crawler.py` 人工核对过至少一个番号
+- [ ] 没有把真实 Cookie、真实元数据或站点页面原文写进代码、测试或文档
+
 ## 快速开始
 
 需要 [uv](https://github.com/astral-sh/uv)（推荐）或 Python 3.10–3.13。
