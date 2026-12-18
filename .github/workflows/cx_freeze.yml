@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 0  # hatch-vcs 需要完整历史与 tag 来生成版本号
 
       - name: Fetch tags
-        run: git fetch --prune --unshallow --tags
+        run: git fetch --prune --tags
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v4
